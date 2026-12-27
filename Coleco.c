@@ -44,6 +44,8 @@ int  Z80_IRQ=Z80_IGNORE_INT;      /* Z80 IRQ line status                    */
 int  EmuMode=0;                   /* 0=ColecoVision, 1=ADAM                 */
 int  sgmmode=0;                   /* Super Game Module: 0 off, 1 on, -1 auto*/
 int  ntscFilter = 0;              /* Blarggs SMS NTSC Filter                */      
+int  persistence=0;               /* CRT persistence, 0 (off) to 95 %       */
+int  persistmode=0;               /* 0=two-frame average, 1=decay           */
 int  UPeriod;                     /* Number of interrupts/screen update     */
 int  IFreq;                       /* VDP Interrupt frequency                */
 int  Verbose=1;                   /* Debug msgs ON/OFF                      */

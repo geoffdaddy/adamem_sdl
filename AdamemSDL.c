@@ -114,16 +114,160 @@ int AutoText80;                               /* 1 if auto-switch to Text80 mode
 
 static void JoystickEventHandler(SDL_Event *event);
 
+/****************************************************************************/
+/** CRT persistence (-persistence, -persistmode)                           **/
+/** The finished 16 bit picture is mixed with the previous one on its way **/
+/** to the window. Only a copy is changed: the emulator's own frame       **/
+/** buffer (DisplayBuf / screen->pixels: partly redrawn, read by the      **/
+/** screen shot key) stays as the VDP drew it.                            **/
+/** The mix is done in linear light, as a picture tube adds light: each   **/
+/** 5 or 6 bit channel goes through the sRGB curve to 16 bits, is mixed   **/
+/** there and goes back. A picture that does not change comes out exactly **/
+/** as it went in.                                                        **/
+/**  avg:   out = cur*(1-p) + previous frame*p   (keeps the frame, 565)   **/
+/**  decay: out = cur*(1-p) + previous out*p     (keeps out, 3x16 linear) **/
+/****************************************************************************/
+static word  PersistDec5[32],PersistDec6[64];   /* channel -> linear light  */
+static byte  PersistEnc5[65536],PersistEnc6[65536];/* linear -> channel   */
+static word *PersistOut=NULL;                   /* the picture shown        */
+static word *PersistPrev=NULL;                  /* avg: previous frame      */
+static word *PersistLin=NULL;                   /* decay: light, R G B      */
+static int   PersistW=0,PersistH=0,PersistMode=-1,PersistReady=0;
+static int   PersistSettling=0;                 /* shown != current frame   */
+#define PERSIST_SETTLING (persistence>0 && PersistSettling)
+
+static void PersistTables (void)
+{
+    int i,c;
+    double v;
+    for (i=0;i<64;++i)
+    {
+        v=i/63.0;
+        v=(v<=0.04045)? v/12.92:pow ((v+0.055)/1.055,2.4);
+        PersistDec6[i]=(word)(v*65535.0+0.5);
+        if (i<32)
+        {
+            v=i/31.0;
+            v=(v<=0.04045)? v/12.92:pow ((v+0.055)/1.055,2.4);
+            PersistDec5[i]=(word)(v*65535.0+0.5);
+        }
+    }
+    for (i=0,c=0;i<65536;++i)           /* nearest channel value            */
+    {
+        while (c<31 && i-PersistDec5[c]>PersistDec5[c+1]-i) ++c;
+        PersistEnc5[i]=(byte)c;
+    }
+    for (i=0,c=0;i<65536;++i)
+    {
+        while (c<63 && i-PersistDec6[c]>PersistDec6[c+1]-i) ++c;
+        PersistEnc6[i]=(byte)c;
+    }
+}
+
+static void PersistFree (void)
+{
+    free (PersistOut); free (PersistPrev); free (PersistLin);
+    PersistOut=PersistPrev=PersistLin=NULL;
+    PersistW=PersistH=0; PersistMode=-1; PersistSettling=0;
+}
+
+/* Returns the pixels to show (and their pitch): the frame itself when    */
+/* persistence is off, else the mixed copy.                               */
+static const void *Persist (const void *pixels,int *pitch)
+{
+    int w=screen->w,h=screen->h,x,y,n=w*h;
+    int wp,wc;                          /* weights of previous and current, /256 */
+    int settling=0;
+    if (persistence<=0)
+    {
+        if (PersistOut) PersistFree ();
+        return pixels;
+    }
+    if (!PersistReady) { PersistTables (); PersistReady=1; }
+    if (!PersistOut || PersistW!=w || PersistH!=h || PersistMode!=persistmode)
+    {
+        PersistFree ();
+        PersistOut=(word *)malloc (n*sizeof(word));
+        PersistPrev=(word *)malloc (n*sizeof(word));
+        PersistLin=persistmode? (word *)malloc (n*3*sizeof(word)):NULL;
+        if (!PersistOut || !PersistPrev || (persistmode && !PersistLin))
+        {
+            PersistFree ();
+            return pixels;
+        }
+        PersistW=w; PersistH=h; PersistMode=persistmode;
+        for (y=0;y<h;++y)               /* start from the current frame     */
+        {
+            const word *s=(const word *)((const byte *)pixels+y*(*pitch));
+            memcpy (PersistPrev+y*w,s,w*sizeof(word));
+            if (PersistLin)
+                for (x=0;x<w;++x)
+                {
+                    word *l=PersistLin+(y*w+x)*3;
+                    l[0]=PersistDec5[s[x]>>11];
+                    l[1]=PersistDec6[(s[x]>>5)&63];
+                    l[2]=PersistDec5[s[x]&31];
+                }
+        }
+    }
+    wp=(persistence>95? 95:persistence)*256/100;
+    wc=256-wp;
+    for (y=0;y<h;++y)
+    {
+        const word *s=(const word *)((const byte *)pixels+y*(*pitch));
+        word *o=PersistOut+y*w,*p=PersistPrev+y*w;
+        if (!persistmode)
+            for (x=0;x<w;++x)
+            {
+                unsigned c=s[x],q=p[x];
+                if (c==q) { o[x]=(word)c; continue; }
+                settling=1;
+                p[x]=(word)c;
+                o[x]=(word)((PersistEnc5[(PersistDec5[c>>11]*wc+PersistDec5[q>>11]*wp+128)>>8]<<11)|
+                            (PersistEnc6[(PersistDec6[(c>>5)&63]*wc+PersistDec6[(q>>5)&63]*wp+128)>>8]<<5)|
+                             PersistEnc5[(PersistDec5[c&31]*wc+PersistDec5[q&31]*wp+128)>>8]);
+            }
+        else
+        {
+            word *l=PersistLin+y*w*3;
+            for (x=0;x<w;++x,l+=3)
+            {
+                unsigned c=s[x];
+                unsigned r=PersistDec5[c>>11],g=PersistDec6[(c>>5)&63],b=PersistDec5[c&31];
+                if (l[0]==r && l[1]==g && l[2]==b) { o[x]=(word)c; continue; }
+                l[0]=(word)(r=(r*wc+l[0]*wp+128)>>8);
+                l[1]=(word)(g=(g*wc+l[1]*wp+128)>>8);
+                l[2]=(word)(b=(b*wc+l[2]*wp+128)>>8);
+                o[x]=(word)((PersistEnc5[r]<<11)|(PersistEnc6[g]<<5)|PersistEnc5[b]);
+                /* close enough to give the frame's own value: stop there (the
+                   rounding of the weights would otherwise leave it a hair off) */
+                if (o[x]==c)
+                {
+                    l[0]=PersistDec5[c>>11]; l[1]=PersistDec6[(c>>5)&63]; l[2]=PersistDec5[c&31];
+                }
+                else
+                    settling=1;
+            }
+        }
+    }
+    PersistSettling=settling;
+    *pitch=w*(int)sizeof(word);
+    return PersistOut;
+}
+
 /* F18A: copy the last complete 512x240 frame to the surface */
 static void PutImageF18A (void)
 {
     const word *src=F18A_Screen ();
-    int y;
+    const void *shown;
+    int y,pitch;
     SDL_LockSurface(screen);
     for (y=0;y<F18A_HEIGHT;++y)
         memcpy ((byte *)screen->pixels+y*screen->pitch,src+y*F18A_WIDTH,F18A_WIDTH*2);
     SDL_UnlockSurface(screen);
-    SDL_UpdateTexture(sdlTexture, NULL, screen->pixels, screen->pitch);
+    pitch=screen->pitch;
+    shown=Persist (screen->pixels,&pitch);
+    SDL_UpdateTexture(sdlTexture, NULL, shown, pitch);
     SDL_RenderClear(sdlRenderer);
     SDL_RenderCopy(sdlRenderer, sdlTexture, NULL, NULL);
     SDL_RenderPresent(sdlRenderer);
@@ -131,10 +275,14 @@ static void PutImageF18A (void)
 
 static void PutImage (void)
 {
+    const void *shown;
+    int pitch;
     if (ntsc)
         sms_ntsc_blit( ntsc, DisplayBuf, width, width, height, (unsigned char*) screen->pixels, screen->pitch );
 
-    SDL_UpdateTexture(sdlTexture, NULL, screen->pixels, screen->pitch);
+    pitch=screen->pitch;
+    shown=Persist (screen->pixels,&pitch);
+    SDL_UpdateTexture(sdlTexture, NULL, shown, pitch);
     SDL_RenderClear(sdlRenderer);
     SDL_RenderCopy(sdlRenderer, sdlTexture, NULL, NULL);
     SDL_RenderPresent(sdlRenderer);
@@ -1047,6 +1195,7 @@ void TrashMachine(void)
         free(DisplayBuf);
     }
     DisplayBuf = NULL;
+    PersistFree ();
     SDL_FreeSurface(screen);
     screen = NULL;
     for (i = 0; i < 2; i++)

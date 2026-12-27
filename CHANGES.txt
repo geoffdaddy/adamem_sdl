@@ -28,6 +28,13 @@ CHANGED IN THIS VERSION
   ADAMEm.c, Help.h, WinGUI.c   the options above; Video > Video timing
   F18A.c, F18A.h, ADAMEm.c, Help.h, WinGUI.c   video timing profile f18a18 (F18A firmware V1.8 or
                           older: 229.09 T-states a line); f18a19 is an alias of f18a
+  F18A.c, ADAMEm.c, WinGUI.c   video timing profile pico9918 (PICO9918 in VGA mode: 227.50 T-states
+                          a line, 262.5 lines; lengths only)
+  AdamemSDL.c, Common.h, Coleco.c, Coleco.h, ADAMEm.c, WinGUI.c   CRT persistence: -persistence <0..95>,
+                          -persistmode avg|decay, menu Video > CRT persistence (the window shows a mix of
+                          the frame and the previous one; screen shots stay raw)
+  F18A.c, ADAMEm.c, WinGUI.c   Graphics II: the low five bits of VDP register 3 also mask the pattern
+                          table, as on the chip (-g2mask 0 turns it off; menu Video > Graphics II pattern mask)
 
 extras\ holds the Z80 source (TASM dialect) of the fixed CVOS ROM and of the
 four player game frame.

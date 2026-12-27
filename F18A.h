@@ -32,6 +32,10 @@ unsigned F18A_DroppedAccesses (void);   /* bytes lost to fast CPU access    */
 #define F18A_TIMING_STOCK  1            /* TMS99x8A: 228 T-states x 262/313 */
 #define F18A_TIMING_F18A   2            /* F18A V1.9: 227.3727 x 262.5      */
 #define F18A_TIMING_F18A18 3            /* F18A V1.8-: 229.0909 x 262.5     */
+#define F18A_TIMING_PICO   4            /* PICO9918: 227.4984 x 262.5       */
+extern int F18A_G2Mask;                 /* 1: in Graphics II the low 5 bits of  */
+                                        /* register 3 mask the pattern table    */
+                                        /* too, as on the real chips            */
 extern int F18A_Timing;                 /* F18A_TIMING_xxx                  */
 extern int F18A_LineT1000;              /* >0: line length, 1/1000 T-state  */
 extern int F18A_HOffset;                /* shift of a register 7 edge, dots */

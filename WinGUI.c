@@ -324,8 +324,11 @@ static void ApplyNow (const char *opt)
  const char *v=Get (opt);
  int n=v? atoi (v):0;
  if (!strcmp (opt,"vramtiming"))  F18A_VramTiming=n!=0;
+ else if (!strcmp (opt,"g2mask")) F18A_G2Mask=!v || n!=0;
  else if (!strcmp (opt,"swapbuttons")) swapbuttons=n;
  else if (!strcmp (opt,"keypad")) keypadmode=n;
+ else if (!strcmp (opt,"persistence")) persistence=n<0? 0:n>95? 95:n;
+ else if (!strcmp (opt,"persistmode")) persistmode=v && !strcmp (v,"decay");
  SaveCfg ();
 }
 
@@ -772,11 +775,16 @@ static void BuildMenus (void)
  { static const char *l[]={"Off: no write is ever lost","On: too-fast writes are lost, as on hardware"},
                      *v[]={"0","1"};
    Radio (s,"vramtiming",l,v,N(l),0,AT_ONCE); }
+ s=Sub (m,"&Graphics II pattern mask");
+ { static const char *l[]={"As on hardware: register 3 also masks the patterns","Off: register 3 masks the colours only"},
+                     *v[]={"1","0"};
+   Radio (s,"g2mask",l,v,N(l),0,AT_ONCE); }
  s=Sub (m,"Video &timing");
  { static const char *l[]={"Automatic: by video chip","Stock TMS9918A: 228 cycles a line, 262 lines",
                            "F18A V1.9: 227.37 cycles a line, 262.5 lines","F18A V1.8 or older: 229.09 cycles a line, 262.5 lines",
+                           "PICO9918 (VGA): 227.50 cycles a line, 262.5 lines (lengths only)",
                            "Old: one frame is 1/60 s"},
-                     *v[]={"auto","stock","f18a","f18a18","legacy"};
+                     *v[]={"auto","stock","f18a","f18a18","pico9918","legacy"};
    Radio (s,"vtiming",l,v,N(l),0,AT_RESTART); }
  s=Sub (m,"&Window size");
  { static const char *l[]={"256x212","512x212","512x424","1280x720","1920x1080"},
@@ -785,6 +793,14 @@ static void BuildMenus (void)
  s=Sub (m,"&Filter");
  { static const char *l[]={"None","NTSC composite"},*v[]={"0","1"};
    Radio (s,"composite",l,v,N(l),0,AT_RESTART); }
+ s=Sub (m,"CRT p&ersistence");
+ { static const char *l[]={"Off","25 %","50 %: alternating pictures mix evenly","75 %: long trails"},
+                     *v[]={"0","25","50","75"};
+   Radio (s,"persistence",l,v,N(l),0,AT_ONCE); }
+ Sep (s);
+ { static const char *l[]={"Mix with the previous frame (steady colours)","Decay, like phosphor (longer trails)"},
+                     *v[]={"avg","decay"};
+   Radio (s,"persistmode",l,v,N(l),0,AT_ONCE); }
  s=Sub (m,"&Palette");
  { static const char *l[]={"Original","V9938","Original, black and white","V9938, black and white"},
                      *v[]={"0","1","2","3"};

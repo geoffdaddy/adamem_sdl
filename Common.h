@@ -645,7 +645,15 @@ void RefreshScreen (int ScreenChanged)
   else
 #endif
   {
-   if (!ScreenChanged) return;
+   if (!ScreenChanged)
+   {
+#ifdef PERSIST_SETTLING
+    /* nothing new to draw, but the picture shown is still a mix with an
+       older one: show again until it has settled */
+    if (PERSIST_SETTLING) PutImage ();
+#endif
+    return;
+   }
    if (F18A_On)                         /* line-by-line TMS9918A frame      */
    {
     const byte *S=F18A_IndexScreen ();

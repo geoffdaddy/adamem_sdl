@@ -104,6 +104,8 @@ static struct
 } F;
 
 int F18A_VramTiming=0;
+int F18A_G2Mask=1;                      /* Graphics II: register 3 also masks */
+                                        /* the pattern table, as on the chip  */
 
 /* Video timing profile. Kept outside F so that save states keep their    */
 /* layout; SetTiming() works these out again after a load.                */
@@ -369,7 +371,14 @@ static void TileLine (int y,int l,int rows,int t40,int t80,int mc,int g2,int ecm
   }
   if (g2)
   {
+   /* Register 4 bits 1-0 select the thirds. On the real chip the low five
+      bits of register 3 (the colour table mask) also mask the character
+      number in the pattern table address: openMSX VDP.cc updatePatternBase
+      (TMS99xx only); the F18A does the same (f18a_tiles.vhd: ptrn_addr_s
+      uses gm2_colr_mask2_s). A program that leaves them at 0 (register 3 =
+      $80) only ever gets the patterns of characters 0-7. */
    int region=(trow&0x18)<<5,mask=((F.Reg[4]&3)<<8)|0xFF;
+   if (F18A_G2Mask) mask&=0x300|((F.Reg[3]&0x1F)<<3)|7;
    pa=((F.Reg[4]&4)<<11)+(((name+region)&mask)<<3)+py;
   }
   else if (mc)
@@ -1034,17 +1043,25 @@ static void GpuLoad (int run)
 /*  f18a18 F18A firmware V1.8 and older counted 800 clocks a VGA line:      */
 /*         2 x 800 x 40 ns = 64 us = 229.0909 T-states; 262.5 lines.        */
 #define F18A18_LINE_Q 15013702LL        /* 229.0909 * 65536                 */
+/*  pico9918 PICO9918 replacement chip, VGA 640x480 mode (pico9918         */
+/*         src/vga/vga-modes.c): 800 pixels a VGA line at a nominal 25.175  */
+/*         MHz, two VGA lines per TMS line = 63.555 us = 227.4984 T-states; */
+/*         525 VGA lines = 262.5 lines. Line and frame length only: that    */
+/*         chip draws each scanline in software from the registers it has   */
+/*         when it starts the line.                                         */
+#define PICO_LINE_Q 14909335LL          /* 227.4984 * 65536                 */
+#define HALF_LINE_PROFILE(m) ((m)==F18A_TIMING_F18A || (m)==F18A_TIMING_F18A18 || (m)==F18A_TIMING_PICO)
 static void SetTiming (void)
 {
  int mode=F18A_Timing;
  long long ip=Z80_IPeriod>0? Z80_IPeriod:3579;
  F.NL=(IFreq==50)? 313:262;
- if (mode<0 || mode>F18A_TIMING_F18A18)
+ if (mode<0 || mode>F18A_TIMING_PICO)
   mode=(F18A_Chip==F18A_CHIP_F18A)? F18A_TIMING_F18A:F18A_TIMING_STOCK;
  if (F18A_LineT1000>0)
  {
   LineQ=(((long long)F18A_LineT1000<<16)/1000)*ip/3579;
-  FrameQ=((mode==F18A_TIMING_F18A || mode==F18A_TIMING_F18A18) && F.NL==262)? LineQ*525/2:LineQ*F.NL;
+  FrameQ=(HALF_LINE_PROFILE (mode) && F.NL==262)? LineQ*525/2:LineQ*F.NL;
  }
  else if (mode==F18A_TIMING_LEGACY)
  {
@@ -1059,6 +1076,11 @@ static void SetTiming (void)
  else if (mode==F18A_TIMING_F18A18 && F.NL==262)
  {
   LineQ=F18A18_LINE_Q*ip/3579;
+  FrameQ=LineQ*525/2;
+ }
+ else if (mode==F18A_TIMING_PICO && F.NL==262)
+ {
+  LineQ=PICO_LINE_Q*ip/3579;
   FrameQ=LineQ*525/2;
  }
  else
