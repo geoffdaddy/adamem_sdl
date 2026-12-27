@@ -38,12 +38,14 @@
 #include <string.h>
 #include "Z80.h"
 #include "Coleco.h"
+#include "Speech.h"
 
 #define SAMPLE_RATE   44100
 #define FIX_SHIFT     16
 #define SN_CLOCK      3579545.0   /* SN76489AN input clock (Hz)           */
 #define AY_CLOCK      1789772.0   /* AY-3-8910 input clock on the SGM (Hz) */
 #define CHANNEL_PEAK  2550.0f     /* peak level of one channel at master 15 */
+#define SPEECH_PEAK   24.0f       /* chip full scale: speech RMS ~ 1 channel */
 
 /* Timestamped register-write queue: single producer (emulator thread),
    single consumer (audio thread). Times are Z80 T-states, wrapping at 2^32;
@@ -411,6 +413,8 @@ void soundData(void *userdata, Uint8 *stream, int len)
 #ifdef SOUND_PSG
 		mix += AY_Sample ();
 #endif
+		/* Lundy / EVE SP0256 voice, on the same emulated clock */
+		mix += Speech_AudioSample (audio_time) * SPEECH_PEAK;
 		s = (int)lrintf (mix * gain);
 		if (s >  32767) s =  32767;
 		if (s < -32768) s = -32768;
@@ -439,6 +443,9 @@ void soundData(void *userdata, Uint8 *stream, int len)
 	}
 	SDL_MemoryBarrierRelease ();
 	SDL_AtomicSet (&evq_head,(int)head);
+#ifdef SPEECH_TESTLOG
+	Speech_TestMix ((const short *)stream,n);
+#endif
 }
 
 /****************************************************************************/
@@ -610,8 +617,16 @@ static int Init (void)
 	return 1;
 }
 
+/* The machine is going away (exit, or a restart in the same window): */
+/* silence the chips. The device stays open for the next machine.      */
 static void Reset (void)
 {
+	if (!initialised)
+		return;
+	SDL_LockAudioDevice (audio_dev);
+	ResetChips ();
+	timing_primed = 0;
+	SDL_UnlockAudioDevice (audio_dev);
 }
 
 static void Toggle (void)

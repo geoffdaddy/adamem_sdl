@@ -70,7 +70,21 @@ What's emulated
 - MicroInnovations-style IDE hard disk emulation
 - Dummy registers to "emulate" the MIDIMite interface, enough to allow SEQuel software to
   operate.
-- Super Game Module. This is disabled by default. To enable, use the -sgm switch (see below)
+- Super Game Module: off by default; -sgm 1 adds it (-sgm -1: on for
+  ColecoVision only). Games that don't use it never touch its ports
+  (50H-53H, 7FH). On an ADAM, -sgm 1 adds only its
+  AY-3-8910 sound chip (the ADAM keeps its own memory map).
+- Built-in ROMs: OS7.rom, EOS.rom and WP.rom are looked for next to adamem.exe;
+  if one is missing, the copy built into the program is used. Run build_msvc.bat
+  and the build folder is ready to use: see "START HERE.txt" there.
+- adamemw.exe: the same emulator as a Windows program with menus (no console
+  window). Every option above has a menu entry; the settings are kept in
+  adamemw.cfg next to the program (one option per line, paths in quotes).
+  A cartridge goes in or out of the running machine, which is then reset
+  (as with a real console). Disks, tapes, VRAM timing, button swaps and the
+  keypad change at once. Other changes start a new machine in the same
+  window, which stays open. A cartridge with its own .cfg file also starts
+  a new machine, so its options are read.
  
 
 Key Mappings
@@ -299,6 +313,10 @@ Video options:
 			  SDL version:
 			  1 - 256x212    2 - 256x424
 			  3 - 1280x720   4 - 1920x1080
+-sgm <mode>            -  Super Game Module [0]
+                           0 - no Super Game Module
+                           1 - present; on an ADAM only its sound chip
+                          -1 - present in ColecoVision mode only
 -vdp <chip>            -  Select the video chip [tms9918]
                           tms9918 - TMS9918A, drawn one line at a time in
                           step with the Z80: mid-screen changes show, and

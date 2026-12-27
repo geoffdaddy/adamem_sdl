@@ -20,16 +20,28 @@ if not exist build mkdir build
 cl /nologo /O2 /MD /W3 /wd4996 /I IDE /I "%SDL2_DIR%\include" ^
  /D WIN32 /D _CRT_SECURE_NO_WARNINGS /D LSB_FIRST /D SDL /D SOUND /D SOUND_PSG ^
  /D IDEHD /D DEBUG /D TEXT80 /D WINDOWS_HOST ^
- ADAMEm.c AdamemSDL.c AdamNet.c FujiCart.c F18A.c AdamSDLSound_2.c Bitmap.c Coleco.c ^
- IDE\HarddiskIDE.c sms_ntsc.c Sound.c Z80.c Z80Debug.c ^
+ ADAMEm.c AdamemSDL.c AdamNet.c FujiCart.c LinkPort.c F18A.c BuiltinROMs.c WinGUI.c AdamSDLSound_2.c Bitmap.c Coleco.c ^
+ IDE\HarddiskIDE.c sms_ntsc.c Sound.c Z80.c Z80Debug.c SP0256.c Speech.c ^
  /Fo:build\ /Fe:build\adamem.exe ^
  /link /SUBSYSTEM:CONSOLE /LIBPATH:"%SDL2_DIR%\lib\x64" SDL2.lib SDL2main.lib ws2_32.lib shell32.lib
+if errorlevel 1 exit /b 1
+rem Windows version with menus, no console window: adamemw.exe
+if not exist build\gui mkdir build\gui
+cl /nologo /O2 /MD /W3 /wd4996 /I IDE /I "%SDL2_DIR%\include" ^
+ /D WIN32 /D WIN_GUI /D _CRT_SECURE_NO_WARNINGS /D LSB_FIRST /D SDL /D SOUND /D SOUND_PSG ^
+ /D IDEHD /D DEBUG /D TEXT80 /D WINDOWS_HOST ^
+ ADAMEm.c AdamemSDL.c AdamNet.c FujiCart.c LinkPort.c F18A.c BuiltinROMs.c WinGUI.c AdamSDLSound_2.c Bitmap.c Coleco.c ^
+ IDE\HarddiskIDE.c sms_ntsc.c Sound.c Z80.c Z80Debug.c SP0256.c Speech.c ^
+ /Fo:build\gui\ /Fe:build\adamemw.exe ^
+ /link /SUBSYSTEM:WINDOWS /LIBPATH:"%SDL2_DIR%\lib\x64" SDL2.lib SDL2main.lib ws2_32.lib shell32.lib user32.lib comdlg32.lib
 if errorlevel 1 exit /b 1
 copy /y "%SDL2_DIR%\lib\x64\SDL2.dll" build\ >nul
 copy /y OS7.rom build\ >nul
 copy /y EOS.rom build\ >nul
 copy /y WP.rom build\ >nul
-echo Built build\adamem.exe
+copy /y adamem.txt build\ >nul
+copy /y "Windows\Ready\*.*" build\ >nul
+echo Built build\adamemw.exe (with menus) and build\adamem.exe (console) - see "START HERE.txt"
 exit /b 0
 
 :novs

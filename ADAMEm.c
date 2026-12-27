@@ -16,7 +16,10 @@
 #include "Coleco.h"
 #include "AdamNet.h"
 #include "FujiCart.h"
+#include "LinkPort.h"
+#include "Speech.h"
 #include "F18A.h"
+#include "WinGUI.h"
 #ifdef MSDOS
 #include "MSDOS.h"
 #include <sys/stat.h>
@@ -36,7 +39,7 @@
 /* Program title for -help output */
 extern char Title[];
 
-#define MAX_CONFIG_FILE_SIZE    1024
+#define MAX_CONFIG_FILE_SIZE    16384
 #define MAX_FILE_NAME           256
 
 char *Options[]=
@@ -56,6 +59,9 @@ char *Options[]=
   "fujicart", //60
   "vdp", //61
   "vramtiming", //62
+  "link", //63
+  "speech", //64
+  "speechrom", //65
   NULL
 };
 
@@ -76,6 +82,9 @@ char *AbvOptions[]=
   "fc", //60
   "vdp", //61
   "vt", //62
+  "ln", //63
+  "spk", //64
+  "spr", //65
   NULL
 };
 
@@ -108,6 +117,9 @@ static int  FujiNetPort=0;        /* TCP port for AdamNet-over-IP (0=disabled) *
 
 #ifdef WIN32
 static int  SkipCliOptions=0;
+#ifdef WIN_GUI
+static int  NetPortOpen=0;         /* AdamNet port kept across restarts  */
+#endif
 #endif
 
 #ifndef MSDOS
@@ -656,6 +668,25 @@ static int ParseOptions (int argc,char *argv[])
            else
                F18A_VramTiming=atoi (argv[N])!=0;
            break;
+       case 63:                          /* -link loop|listen:port|host:port|off */
+           N++;
+           if (N>=argc || !LinkPort_Set (argv[N]))
+               misparm=1;
+           break;
+       case 64:                          /* -speech 0|1|2                  */
+           N++;
+           if (N>=argc)
+               misparm=1;
+           else
+               SpeechMode=atoi (argv[N]);
+           break;
+       case 65:                          /* -speechrom <file>              */
+           N++;
+           if (N>=argc)
+               misparm=1;
+           else
+               SpeechRomFile=argv[N];
+           break;
        default: printf("Wrong option '%s'\n",argv[N]);
              return 0;
    }
@@ -701,7 +732,7 @@ static int GetCartName (int argc,char *argv[])
              if (!tmp)
               return 0;
              break;
-	case 36: case 37: case 56:
+	case 36: case 37:
              break;
     case 59:                             /* -fujinet [port]: optional arg   */
              if (N+1<argc && argv[N+1][0]>='0' && argv[N+1][0]<='9') N++;
@@ -709,6 +740,9 @@ static int GetCartName (int argc,char *argv[])
     case 60:                             /* -fujicart host:port             */
     case 61:                             /* -vdp tms9918|f18a               */
     case 62:                             /* -vramtiming 0|1                 */
+    case 63:                             /* -link spec                      */
+    case 64:                             /* -speech 0|1|2                   */
+    case 65:                             /* -speechrom <file>               */
              N++;
              if (N>=argc)
               return 0;
@@ -758,7 +792,7 @@ static int GetCartName (int argc,char *argv[])
     case 0: case 3: case 13: case 15: case 19:
     case 23: case 25: case 26: case 39: case 41: case 44:
     case 45: case 46: case 47: case 48: case 49: case 50:
-    case 53: case 54: case 55: case 57:
+    case 53: case 54: case 55: case 56: case 57:
 #ifdef TEXT80
     case 51:
 #endif
@@ -776,19 +810,30 @@ static int GetCartName (int argc,char *argv[])
  return 1;
 }
 
+/* One option or value per word; "double quotes" keep spaces in a word */
 static void LoadConfigFile (char *szFileName,unsigned char *ptr)
 {
  FILE *infile;
+ size_t n;
  infile=fopen (szFileName,"rb");
  if (infile==NULL)
   return;
- fread (ptr,1,MAX_CONFIG_FILE_SIZE,infile);
+ n=fread (ptr,1,MAX_CONFIG_FILE_SIZE-1,infile);
+ ptr[n]='\0';
  fclose (infile);
- while (*ptr)
+ while (*ptr && _argc<255)
  {
   while (*ptr && *ptr<=' ')
    ++ptr;
-  if (*ptr)
+  if (*ptr=='"')
+  {
+   _argv[_argc++]=(char *)++ptr;
+   while (*ptr && *ptr!='"')
+    ++ptr;
+   if (*ptr)
+    *ptr++='\0';
+  }
+  else if (*ptr)
   {
    _argv[_argc++]=(char *)ptr;
    while (*ptr && *ptr>' ')
@@ -888,12 +933,8 @@ static void GetPath (char *szFullPath,char *szPath,char *szFile)
  char *p,*q;
  strcpy (szPath,szFullPath);
  p=szPath;
- q=strchr(p,'/');
- while (q)                      /* get last '/' */
- {
-  p=++q;
-  q=strchr(q,'/');
- };
+ for (q=szPath;*q;++q)          /* after the last '/' or '\\' */
+  if (*q=='/' || *q=='\\') p=q+1;
  if (szFile)
  {
   strcpy (szFile,p);
@@ -912,6 +953,123 @@ static void GetPath (char *szFullPath,char *szPath,char *szFile)
 
 }
 
+#ifdef WIN_GUI
+/****************************************************************************/
+/** adamemw.exe: a new machine in the same window                          **/
+/** The options are parsed again from their start-up values, so a restart **/
+/** behaves like a fresh start without closing the window.                **/
+/****************************************************************************/
+#define START_VALUES \
+ V(Verbose) V(CPUSpeed) V(IFreq) V(UPeriod) V(CheatCount) V(Cheats) \
+ V(sgmmode) V(EmuMode) V(CartName) V(CartNameSupplied) V(EOSFile) \
+ V(ExpRomFile) V(ExpRomSupplied) V(OS7File) V(WPFile) V(HardDiskFile) \
+ V(DiskName) V(TapeName) V(PositionalName) V(SnapshotName) V(PrnName) \
+ V(LPTName) V(SoundName) V(SaveSnapshot) V(RAMPages) V(DiskSpeed) \
+ V(TapeSpeed) V(syncemu) V(Z80_Trap) V(Z80_Trace) V(videomode) \
+ V(AutoText80) V(PalNum) V(Support5thSprite) V(ntscFilter) V(F18A_On) \
+ V(F18A_Chip) V(F18A_VramTiming) V(calibrate) V(expansionmode) \
+ V(joystick) V(keypadmode) V(mouse_sens) V(swapbuttons) V(szKeys) \
+ V(mastervolume) V(soundmode) V(soundquality) V(panning) V(reverb) \
+ V(chorus) V(PrnType) V(FujiNetPort) V(SkipCliOptions) V(SaveCPU)
+
+static struct { void *p; size_t n; void *copy; } StartValue[]=
+{
+#define V(x) { (void *)&(x),sizeof(x),NULL },
+ START_VALUES
+#undef V
+};
+#define N_START_VALUES ((int)(sizeof(StartValue)/sizeof(StartValue[0])))
+
+static void SaveStartValues (void)
+{
+ int i;
+ for (i=0;i<N_START_VALUES;++i)
+ {
+  StartValue[i].copy=malloc (StartValue[i].n);
+  if (StartValue[i].copy) memcpy (StartValue[i].copy,StartValue[i].p,StartValue[i].n);
+ }
+}
+
+static void RestoreStartValues (void)
+{
+ char ep[160];
+ int i;
+ for (i=0;i<N_START_VALUES;++i)
+  if (StartValue[i].copy) memcpy (StartValue[i].p,StartValue[i].copy,StartValue[i].n);
+ sprintf (ep,"%s:%d",FUJICART_DEFAULT_HOST,FUJICART_DEFAULT_PORT);
+ FujiCart_SetEndpoint (ep);
+ LinkPort_Set ("off");
+}
+
+/* Change the cartridge in the running machine, as with a real one: the  */
+/* new image goes in and the machine is reset. Returns 0 when a restart  */
+/* is needed instead: a per-cartridge options file (old or new) may      */
+/* change the machine. file==NULL removes the cartridge.                 */
+int ADAMEm_ChangeCart (const char *file)
+{
+ static char name[MAX_FILE_NAME];
+ FILE *f;
+ byte *buf;
+ long size;
+ int i;
+ strcpy (szTempFileName,CartNameNoExt);
+ strcat (szTempFileName,".cfg");
+ if ((f=fopen (szTempFileName,"rb"))!=NULL) { fclose (f); return 0; }
+ if (file)
+ {
+  f=fopen (file,"rb");
+  if (!f) return 0;
+  fseek (f,0L,SEEK_END);
+  size=ftell (f);
+  fseek (f,0L,SEEK_SET);
+  if (size<=0 || size>1024*1024) { fclose (f); return 0; }
+  buf=(byte *)malloc (size);
+  if (!buf) { fclose (f); return 0; }
+  size=(long)fread (buf,1,size,f);
+  fclose (f);
+  strncpy (name,file,sizeof(name)-1);
+  name[sizeof(name)-1]='\0';
+  CartName=name;
+  CartNameSupplied=1;
+ }
+ else
+ {
+  buf=NULL; size=0;
+  CartName="CART.rom";
+  CartNameSupplied=0;
+ }
+ FixFileNames ();
+ strcpy (szTempFileName,CartNameNoExt);
+ strcat (szTempFileName,".cfg");
+ if ((f=fopen (szTempFileName,"rb"))!=NULL)
+ {
+  fclose (f);
+  free (buf);
+  return 0;
+ }
+ if (buf)
+ {
+  Coleco_InstallCart (buf,(int)size);
+  free (buf);
+  for (i=0;i<CheatCount;++i)
+   Coleco_PatchCart ((Cheats[i]>>8)&0x7FFF,Cheats[i]&255);
+  if (Verbose) printf ("Cartridge %s: %ld bytes\n",CartName,size);
+ }
+ else
+ {
+  Coleco_RemoveCart ();
+  if (Verbose) puts ("Cartridge removed");
+ }
+ strcpy (szBitmapFile,CartNameNoExt);
+ strcat (szBitmapFile,".b00");
+ strcpy (szSnapshotFile,CartNameNoExt);
+ strcat (szSnapshotFile,".s00");
+ NextFreeSnapshotFile ();
+ ResetColeco (0);
+ return 1;
+}
+#endif
+
 #if defined OSX || defined WINDOWS_HOST
 int SDL_main (int argc, char *argv[])
 #else
@@ -928,9 +1086,13 @@ int main (int argc,char *argv[])
 #ifdef MSDOS
  PrnName=LPTName="PRN";
 #endif
+#ifdef WIN_GUI
+ WinGUI_OpenLog ();
+#endif
  memset (MainConfigFile,0,sizeof(MainConfigFile));
  memset (SubConfigFile,0,sizeof(SubConfigFile));
  GetPath (argv[0],ProgramPath,ProgramName);
+ Speech_SetProgramPath (ProgramPath);
  if (!strcmp(ProgramName,"cvem") || !strcmp(ProgramName,"cvemx"))
  {
   EmuMode=0;
@@ -941,6 +1103,12 @@ int main (int argc,char *argv[])
   EmuMode=1;
   Program=PROGRAM_ADAMEM;
  }
+#ifdef WIN_GUI
+ SaveStartValues ();
+NewMachine:
+ memset (MainConfigFile,0,sizeof(MainConfigFile));
+ memset (SubConfigFile,0,sizeof(SubConfigFile));
+#endif
  _argc=1;
  _argv[0]=argv[0];
 /* Load Config Files */
@@ -966,6 +1134,10 @@ int main (int argc,char *argv[])
  strcat (szSoundFileName,"adamem.snd");
 #endif
  LoadConfigFile (szTempFileName,MainConfigFile);
+#ifdef WIN_GUI
+ WinGUI_AddArgs (_argc-1,_argv+1);     /* the menus start from these      */
+ WinGUI_AddArgs (argc-1,argv+1);
+#endif
  if (!ParseOptions(_argc,_argv))
   return 1;
  GetCartName (argc,argv);
@@ -1045,8 +1217,20 @@ int main (int argc,char *argv[])
 // test = getchar();
 // }
 #endif
- if (FujiNetPort>0)
+#ifdef WIN_GUI
+ if (FujiNetPort!=NetPortOpen)        /* kept open across restarts       */
  {
+  if (NetPortOpen>0) AdamNet_Shutdown ();
+  NetPortOpen=0;
+ }
+ if (FujiNetPort>0 && !NetPortOpen)
+#else
+ if (FujiNetPort>0)
+#endif
+ {
+#ifdef WIN_GUI
+  NetPortOpen=FujiNetPort;
+#endif
   AdamNet_Init (FujiNetPort);
   /* Wait for fujinet-pc to connect before releasing the Z80, so the ADAM's
      first boot scan already sees the FujiNet drive (otherwise it drops to
@@ -1056,10 +1240,36 @@ int main (int argc,char *argv[])
            "(press F12 to reboot once it connects).\n");
  }
  StartColeco();
+#ifndef WIN_GUI
  if (FujiNetPort>0) AdamNet_Shutdown ();
+#endif
  TrashColeco();
 #ifndef MSDOS
  TrashMachine ();
+#endif
+#ifdef WIN_GUI
+ {
+  const char *snap;
+  if (WinGUI_Restarting (&snap))      /* same window, new machine        */
+  {
+   static char *rargv[4];
+   static char rsnap[MAX_FILE_NAME];
+   RestoreStartValues ();
+   argc=1;
+   rargv[0]=argv[0];
+   if (snap)
+   {
+    strncpy (rsnap,snap,sizeof(rsnap)-1);
+    rsnap[sizeof(rsnap)-1]='\0';
+    rargv[argc++]="-snap";
+    rargv[argc++]=rsnap;
+   }
+   rargv[argc]=NULL;
+   argv=rargv;
+   goto NewMachine;
+  }
+  if (NetPortOpen>0) AdamNet_Shutdown ();
+ }
 #endif
  return 0;
 }

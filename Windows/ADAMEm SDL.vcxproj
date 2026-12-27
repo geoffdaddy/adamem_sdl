@@ -180,6 +180,8 @@
     <ClCompile Include="..\ADAMEm.c" />
     <ClCompile Include="..\AdamemSDL.c" />
     <ClCompile Include="..\AdamNet.c" />
+    <ClCompile Include="..\FujiCart.c" />
+    <ClCompile Include="..\F18A.c" />
     <ClCompile Include="..\AdamSDLSound_2.c" />
     <ClCompile Include="..\Bitmap.c" />
     <ClCompile Include="..\Coleco.c" />

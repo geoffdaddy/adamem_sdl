@@ -584,8 +584,12 @@ static void RefreshScreenConflict (void)
 static int CheckTDOS (void)             /* Return offset of screenbuffer    */
 {
  int addr;
+ if (!EmuMode) return 0;                /* TDOS is ADAM only: a             */
+                                        /* ColecoVision has just 1K of RAM  */
  addr=RAM[0x01]+RAM[0x02]*256+0x6D-3;   /* Read block buffer routine        */
+ if (addr>0xFFFE) return 0;
  addr=RAM[addr]+RAM[addr+1]*256;        /* Get the address                  */
+ if (addr>0xFFEF) return 0;             /* the checks below read to addr+16 */
  if (RAM[addr+0]==0xF5 &&               /* Check routine code               */
      RAM[addr+1]==0xC5 &&
      RAM[addr+2]==0xD5 &&

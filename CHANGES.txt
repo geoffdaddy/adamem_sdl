@@ -1,0 +1,23 @@
+ADAMEm SDL with the CVOS network link - source
+
+BUILDING
+Windows: install the Visual Studio C++ Build Tools and the SDL2 VC development
+package (set SDL2_DIR if it is not in C:\SDL2-2.0.12), then run build_msvc.bat.
+The programs are written to build\ as adamem.exe and adamemw.exe.
+Elsewhere: Makefile.SDL (the link changes have not been built there).
+
+CHANGED IN THIS VERSION
+  LinkPort.c, LinkPort.h  new: serial link hardware over TCP (-link)
+  Coleco.c, ADAMEm.c, Help.h       hooks and the -link option
+  WinGUI.c                Hardware > CVOS link to another PC...
+  Common.h                fixed a crash: the TDOS screen check read outside
+                          memory in ColecoVision mode
+  Makefile.SDL, build_msvc.bat     build LinkPort.c
+  LINKPORT.md             how to use the link
+
+extras\ holds the Z80 source (TASM dialect) of the fixed CVOS ROM and of the
+four player game frame.
+
+OS7.rom, EOS.rom, WP.rom and BuiltinROMs.c contain Coleco's BIOS code.
+ADAMEm is by Marcel de Kogel, SDL port by Geoff Oltmans. Not for commercial
+distribution.

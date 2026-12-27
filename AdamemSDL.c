@@ -15,6 +15,7 @@
 
 #include "AdamemSDL.h"
 #include "F18A.h"
+#include "WinGUI.h"
 
 #include "Bitmap.h"
 
@@ -33,6 +34,7 @@ char szBitmapFile[256];           /* Next screen shot file                  */
 char szSnapshotFile[256];         /* Next snapshot file                     */
 int  videomode;                   /* 0=1x1  1=2x1                           */
 static int makesnap=0;            /* 1 if snapshot should be written        */
+void RequestSnapshot (void) { makesnap=1; }
 static int makeshot=0;            /* Save a screenshot                      */
 SDL_Surface *screen;
 SDL_Window *win;
@@ -534,6 +536,12 @@ static void keyboard_update (void)
             keyb_handler(SCANCODE_F10, 1);
             //run = 0;
             break;
+#ifdef WIN_GUI
+        case SDL_SYSWMEVENT:            /* menu commands                   */
+        case SDL_DROPFILE:              /* files dropped on the window     */
+            WinGUI_Event(&event);
+            break;
+#endif
             //case SDL_VIDEOEXPOSE :
             //    PutImage();
             break;
@@ -1023,19 +1031,52 @@ static int Joy_Init (void)
 /****************************************************************************/
 /** Deallocate all resources taken by InitMachine()                        **/
 /****************************************************************************/
+static int NextSnapshotFile (void);
+
 void TrashMachine(void)
 {
+    int i;
     SDL_DestroyTexture(sdlTexture);
+    sdlTexture = NULL;
     SDL_DestroyRenderer(sdlRenderer);
+    sdlRenderer = NULL;
     if (ntscFilter)
     {
         free(ntsc);
+        ntsc = NULL;
         free(DisplayBuf);
     }
+    DisplayBuf = NULL;
     SDL_FreeSurface(screen);
+    screen = NULL;
+    for (i = 0; i < 2; i++)
+    {
+        if (joystates[i].joy) SDL_JoystickClose(joystates[i].joy);
+        joystates[i].joy = NULL;
+    }
+    numjoysticks = 0;
+#ifdef SOUND
+    TrashSound();                       /* silence; the device stays open  */
+#endif
 
+#ifdef WIN_GUI
+    /* a restart keeps the window, its menu bar and the sound device */
+    if (WinGUI_Restarting(NULL))
+        return;
+#endif
+    SDL_Quit();
+}
 
-      SDL_Quit();
+/* The first snapshot file name not in use. */
+void NextFreeSnapshotFile(void)
+{
+    FILE *f;
+    while ((f=fopen(szSnapshotFile,"rb"))!=NULL)
+    {
+        fclose (f);
+        if (!NextSnapshotFile())
+            break;
+    }
 }
 
 static int NextFile (char *s)
@@ -1078,7 +1119,7 @@ static int NextSnapshotFile (void)
 int InitMachine(void)
 {
     int i;
-    FILE *snapshotfile;
+
     //initSem = SDL_CreateSemaphore(0);
     //SDL_CreateThread(keyboard_update, "EventThread", (void*)NULL);
 
@@ -1149,6 +1190,16 @@ int InitMachine(void)
     if (Verbose) printf ("Initialising SDL drivers...");
     SDL_SetMainReady();
 
+#ifdef WIN_GUI
+    if (win)                            /* a restart: keep the window      */
+    {
+        if (Verbose) printf ("OK\n  Reusing the window... ");
+        WinGUI_Resize(win, windowWidth, windowHeight);
+        sdlRenderer = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED);
+    }
+    else
+#endif
+    {
     if ( SDL_Init(SDL_INIT_AUDIO|SDL_INIT_VIDEO|SDL_INIT_JOYSTICK) < 0 )
     {
         if (Verbose) printf("FAILED: %s\n", SDL_GetError());
@@ -1161,6 +1212,15 @@ int InitMachine(void)
     //SDL_EnableKeyRepeat(150, 50);
     win = SDL_CreateWindow(Title, SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, windowWidth, windowHeight, 0);
     sdlRenderer = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED);
+#ifdef WIN_GUI
+    WinGUI_Attach(win);                 /* menu bar                        */
+#endif
+    }
+    if (!sdlRenderer)
+    {
+        printf("Couldn't create renderer: %s\n",SDL_GetError());
+        return 0;
+    }
 
     screen = SDL_CreateRGBSurface(0, ntscFilter ? SMS_NTSC_OUT_WIDTH(width) : width, height, 16, 0, 0, 0, 0);
     if (!screen) //Couldn't create window?
@@ -1197,12 +1257,7 @@ int InitMachine(void)
     }
 
     if (Verbose) puts ("OK");
-    while ((snapshotfile=fopen(szSnapshotFile,"rb"))!=NULL)
-    {
-        fclose (snapshotfile);
-        if (!NextSnapshotFile())
-            break;
-    }
+    NextFreeSnapshotFile();
     if (Verbose)
     printf ("  Next snapshot will be %s\n",szSnapshotFile);
 

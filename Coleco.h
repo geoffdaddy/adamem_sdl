@@ -102,6 +102,9 @@ void OptionsDialogue (void);
 /*** If mode==0, EOS is booted. If mode==1, the cartridge is booted       ***/
 /****************************************************************************/
 void ResetColeco (int mode);
+int  Coleco_InstallCart (const byte *image,int size); /* new cart image    */
+void Coleco_RemoveCart (void);                /* empty cartridge slot       */
+void Coleco_PatchCart (int addr,int value);   /* one cheat byte             */
 
 /****************************************************************************/
 /*** This function allocates all resources necessary for the              ***/

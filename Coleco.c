@@ -12,7 +12,10 @@
 #include "Coleco.h"
 #include "AdamNet.h"
 #include "FujiCart.h"
+#include "LinkPort.h"
+#include "Speech.h"                 /* Lundy / EVE speech modules         */
 #include "F18A.h"
+#include "BuiltinROMs.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <fcntl.h>
@@ -39,7 +42,7 @@
 VDP_t VDP;                        /* VDP parameters                         */
 int  Z80_IRQ=Z80_IGNORE_INT;      /* Z80 IRQ line status                    */
 int  EmuMode=0;                   /* 0=ColecoVision, 1=ADAM                 */
-int  sgmmode=0;                   /* Super Game Module support              */
+int  sgmmode=0;                   /* Super Game Module: 0 off, 1 on, -1 auto*/
 int  ntscFilter = 0;              /* Blarggs SMS NTSC Filter                */      
 int  UPeriod;                     /* Number of interrupts/screen update     */
 int  IFreq;                       /* VDP Interrupt frequency                */
@@ -137,6 +140,14 @@ static byte usartModeReg[2];
 static byte usartWMRIndex = 0;
 static byte usartRMRIndex = 0;
 static byte sgmmodereg = 0;
+static byte sgmbiosreg = 0x0F;          /* port 7FH: bit 1 = 1 keeps the BIOS */
+
+/* The ColecoVision's 1K RAM. With the SGM it is kept above the SGM's 32K,
+   so the SGM RAM at 0000H-03FFH and the console RAM never share bytes */
+static byte *CVRam (int a)
+{
+ return &RAM[(sgmmode>0 && !EmuMode? 0x8000:0)+(a&1023)];
+}
 
 #ifdef SOUND_PSG
 /* AY-8910 PSG Emulation */
@@ -684,10 +695,15 @@ static void Out53 (byte Val)
     {
         for (i=0x2000;i<0x8000;i+=256)
         {
-            if (i>=0x2000 && i<0x8000)
+            if (i<0x6000)               /* nothing answers here            */
             {
-                AddrTabl[i>>8]=&RAM[i&1023];
-                WriteAddrTabl[i>>8]=&RAM[i&1023];
+                AddrTabl[i>>8]=DummyReadTabl;
+                WriteAddrTabl[i>>8]=DummyWriteTabl;
+            }
+            else                        /* the 1K console RAM, mirrored    */
+            {
+                AddrTabl[i>>8]=CVRam (i);
+                WriteAddrTabl[i>>8]=CVRam (i);
             }
         }
     
@@ -887,8 +903,9 @@ static void Out7F (byte Val)
     {
         Out60(Val);
     } 
-    else if (sgmmode)
+    else if (sgmmode>0)
     {
+        sgmbiosreg = Val;
         if (!(Val & 0x02)) // For SGM, when this bit is 0, then we map in the SGM RAM to the lower 8K, replacing OS7.
         {
             for (i=0;i<0x2000;i+=256)
@@ -926,6 +943,11 @@ static void OutA0 (byte Val)
  VDP.VKey=1;
 }
 
+/* Backdrop colour changed since the last refresh. ColourScreen repaints the
+   whole window, so it is done once per frame, not on every register write
+   (raster-bar programs change the colour on every scanline). */
+static int BGDirty=0;
+
 /* The line-by-line VDP (F18A.c) owns the state; keep ADAMEm's VDP copy
    current for snapshots, TDOS 80 columns and the border colour */
 static void MirrorF18A (void)
@@ -937,7 +959,7 @@ static void MirrorF18A (void)
  VDP.Status=F18A_GetStatus ();
  VDP.Addr=F18A_GetAddr ();
  VDP.VKey=1;
- if (bg!=VDP.BGColour && !F18A_FULL) ColourScreen ();
+ if (bg!=VDP.BGColour && !F18A_FULL) BGDirty=1;
 }
 
 static void OutA1 (byte Val)
@@ -965,7 +987,7 @@ static void OutA1 (byte Val)
               break;
      case  7: VDP.FGColour=VDP.VR>>4;
               VDP.BGColour=VDP.VR&0x0F;
-              ColourScreen ();
+              BGDirty=1;
               break;
     }
     VDP.Reg[Val]=VDP.VR;
@@ -1062,6 +1084,7 @@ void FASTCALL Z80_Out (unsigned Port,byte Val)
 {
  OutPortFn fn;
  Port&=0xff;
+ if (LinkPort_On && LinkPort_Out (Port,Val)) return;
  fn=OutPort[Port];
 #ifdef PRINT_IO
  if ((Verbose&32) && fn==OutNo)
@@ -1464,6 +1487,16 @@ byte FASTCALL Z80_In (unsigned Port)
   Z80_RegisterDump ();
  }
 #endif
+ if (LinkPort_On)
+ {
+  byte v;
+  if (LinkPort_In (Port,&v)) return v;
+  if ((Port&0xE2)==0xE2)              /* player 2: the cable drives pin 6  */
+  {
+   v=(*fn)();
+   return LinkPort_Pin6 (!(VDP.Reg[1]&0x20))? v:(byte)(v&~0x40);
+  }
+ }
  return (*fn)();
 }
 #endif
@@ -1499,6 +1532,7 @@ void ResetColeco (int mode)
  }
 
  EmuMode = MachineIsAdam;
+ Speech_Reset ();                     /* speech module: power-on reset      */
  for (i=0;i<8;++i) VDP.Reg[i]=VDPInit[i];
  VDP.VRAMSize=0x3FFF;
  VDP.VKey=1;
@@ -1528,7 +1562,11 @@ void ResetColeco (int mode)
   /* Put a RET at the interrupt locations. Solves some problems with badly
      behaving 3rd party ADAM software */
   RAM[0x38]=RAM[0x66]=0xC9;
-  Z80_Out (0x53,0);                   /* If SGM mode, disable addt'l RAM */
+ }
+ else if (sgmmode>0)                  /* SGM back to power-on: extra RAM  */
+ {                                    /* off, BIOS at 0000H               */
+  Out53 (0);
+  Out7F (0x0F);
  }
 }
 
@@ -1824,6 +1862,36 @@ static void CloseSoundLog (void)
 /****************************************************************************/
 /*** Get parameters from snapshot file                                    ***/
 /****************************************************************************/
+/* Optional block after the RAM: SGM ports and the MegaCart/Activision
+   bank. Snapshots without it still load (defaults are kept). */
+#define CV_STATE_TAG "CVSTATE1"
+static int SaveCVState (FILE *f)
+{
+ byte buf[4];
+ buf[0]=sgmmodereg; buf[1]=sgmbiosreg;
+ buf[2]=(byte)(CurrCartBank>>8); buf[3]=(byte)CurrCartBank;
+ if (fwrite(CV_STATE_TAG,1,8,f)!=8 || fwrite(buf,1,4,f)!=4) return -2;
+ return 1;
+}
+
+static void LoadCVState (FILE *f)
+{
+ char tag[8];
+ byte buf[4];
+ long pos=ftell (f);
+ if (fread(tag,1,8,f)!=8 || memcmp(tag,CV_STATE_TAG,8) || fread(buf,1,4,f)!=4)
+ {
+  fseek (f,pos,SEEK_SET);              /* older snapshot: no block         */
+  return;
+ }
+ if (sgmmode>0 && !EmuMode) { Out53 (buf[0]); Out7F (buf[1]); }
+ if (CartMapper!=MAPPER_FLAT)
+ {
+  CurrCartBank=-1;                     /* force the remap                  */
+  CartSelectBank (((buf[2]<<8)|buf[3])&(CartBanks-1));
+ }
+}
+
 static int GetSnapshotParams (FILE *f)
 {
  static char _TapeName[4][256],_DiskName[4][256],_CartName[256];
@@ -1940,6 +2008,7 @@ static int GetSnapshotData (FILE *f)
  PCB=(buf[1]<<8)+buf[2];
  if (fread(VDP.VRAM,1,16384,f)!=16384) return -1;
  if (fread(RAM,1,RAMSize,f)!=RAMSize) return -1;
+ LoadCVState (f);
  /* F18A state follows; a snapshot without it restarts the F18A */
  if (F18A_On && F18A_LoadState (f))
  {
@@ -2050,6 +2119,7 @@ static int _SaveSnapshotFile (FILE *f)
  if (fwrite(buf,1,3,f)!=3) return -2;
  if (fwrite(VDP.VRAM,1,16384,f)!=16384) return -2;
  if (fwrite(RAM,1,RAMSize,f)!=RAMSize) return -2;
+ if (SaveCVState (f)<0) return -2;
  if (F18A_On && F18A_SaveState (f)) return -2;
  return 1;
 }
@@ -2132,6 +2202,10 @@ int StartColeco(void)
    if (Verbose) puts ("OK");
   }
  }
+ /* Super Game Module: present by default in ColecoVision mode. Nothing
+    else on a ColecoVision answers on its ports (50H-53H, 7FH), so games
+    that don't use it never notice it. */
+ if (sgmmode<0) sgmmode=EmuMode? 0:1;
  if (EmuMode)
  {
   ROMSize=8+8+32+32;                  /* OS-7, EOS, WP, EXPROM                */
@@ -2154,7 +2228,7 @@ int StartColeco(void)
  else
  {
   ROMSize=8;                          /* OS-7                               */
-  if (sgmmode )
+  if (sgmmode>0)
     RAMSize=64;                       /* Super Game Module adds 32k, we'll burn a full 64k */
   else
     RAMSize=1;                        /* 1K mapped into an 8K slot          */
@@ -2201,6 +2275,12 @@ int StartColeco(void)
  {
   if (fread(OS7,1,0x2000,f)==0x2000) j=1;
   fclose (f);
+ }
+ if (!j)                              /* not found: use the built-in copy   */
+ {
+  memcpy (OS7,Builtin_OS7,0x2000);
+  if (Verbose) printf ("not found, using the built-in copy... ");
+  j=1;
  }
  if(Verbose) puts((j)? "OK":"FAILED");
  if (!j) return 0;
@@ -2262,6 +2342,12 @@ int StartColeco(void)
    if(fread(EOS,1,0x2000,f)==0x2000) j=1;
    fclose (f);
   }
+  if (!j)
+  {
+   memcpy (EOS,Builtin_EOS,0x2000);
+   if (Verbose) printf ("not found, using the built-in copy... ");
+   j=1;
+  }
   if (Verbose) puts(j? "OK":"FAILED");
   if (!j) return 0;
   if (Verbose) printf("  Opening %s... ",WPFile);
@@ -2271,6 +2357,12 @@ int StartColeco(void)
   {
    if (fread(WP,1,0x8000,f)==0x8000) j=1;
    fclose(f);
+  }
+  if (!j)
+  {
+   memcpy (WP,Builtin_WP,0x8000);
+   if (Verbose) printf ("not found, using the built-in copy... ");
+   j=1;
   }
   if (Verbose) puts(j? "OK":"FAILED");
   if (!j) return(0);
@@ -2370,8 +2462,8 @@ int StartColeco(void)
 //       }
 //       else
 //       {
-           AddrTabl[i>>8]=&RAM[i&1023];
-           WriteAddrTabl[i>>8]=&RAM[i&1023];
+           AddrTabl[i>>8]=CVRam (i);
+           WriteAddrTabl[i>>8]=CVRam (i);
 //       }
    }
    else if (i<0x2000)
@@ -2395,14 +2487,37 @@ int StartColeco(void)
  /* the cartridge's mapper (MegaCart, FujiNet APPBANK or flat) */
  if (!EmuMode) MapCartridge ();
 
- if (sgmmode)
+ /* Speech synthesizer module (Speech.c): Lundy at 43H-45H, EVE at 48H-4BH */
+ Speech_Start ();
+ if (SpeechMode==SPEECH_LUNDY)
  {
-     OutPort[0x50]=Out50;
+  OutPort[0x43]=Speech_Out43;
+  InPort[0x44]=Speech_In44;
+  OutPort[0x45]=Speech_Out45;
+ }
+ else if (SpeechMode==SPEECH_EVE)
+ {
+  InPort[0x44]=Speech_In44Eve;
+  OutPort[0x48]=Speech_Out48;
+  OutPort[0x49]=Speech_Out49;
+  OutPort[0x4A]=Speech_Out4A;
+  OutPort[0x4B]=Speech_Out4B;
+  InPort[0x48]=Speech_In48;
+  InPort[0x49]=Speech_In49;
+  InPort[0x4A]=Speech_In4A;
+ }
+
+ if (sgmmode>0)
+ {
+     OutPort[0x50]=Out50;               /* AY-3-8910 sound chip             */
      OutPort[0x51]=Out51;
-     OutPort[0x53]=Out53;
-     OutPort[0x7F]=Out7F;
      InPort[0x52]=Inp52;
-     InPort[0x53]=Inp53;
+     if (!EmuMode)                      /* the SGM's RAM: ColecoVision only;*/
+     {                                  /* the ADAM has its own memory map  */
+      OutPort[0x53]=Out53;
+      OutPort[0x7F]=Out7F;
+      InPort[0x53]=Inp53;
+     }
  }
  if (Verbose) printf("Initialising VDP and CPU...\n");
  ResetColeco (2);
@@ -2462,6 +2577,7 @@ void TrashColeco(void)
 {
  int i;
  FujiCart_Shutdown ();
+ LinkPort_Shutdown ();
 #ifdef MSDOS
  if (InitDone)
   TrashMachine ();
@@ -2499,6 +2615,7 @@ void TrashColeco(void)
     CART is the critical case: StartColeco only mallocs it when (!CART), so a
     stale non-NULL CART here would be reused and then double-freed -> the
     "hardened_malloc: fatal allocator error: invalid free" crash. */
+ MachineIsAdam=-1;                    /* the next start picks it again   */
  if (RAM) { free (RAM); RAM=0; }
  if (ROM) { free (ROM); ROM=0; }
  if (CART) { free (CART); CART=0; }
@@ -3476,7 +3593,12 @@ static int VDP_Interrupt(void)
   /* The line-by-line VDP raises its own NMI on the right line
      (F18A_Event); here only show the last complete frame */
   F18A_Sync ();
-  if (dorefresh) RefreshScreen (F18A_ScreenChanged ());
+  if (dorefresh)
+  {
+   int chg=F18A_ScreenChanged ();
+   if (BGDirty) { BGDirty=0; ColourScreen (); chg=1; }
+   RefreshScreen (chg);
+  }
   return Z80_IGNORE_INT;
  }
  if (VDP.VKey)
@@ -3491,6 +3613,7 @@ static int VDP_Interrupt(void)
  }
  if (dorefresh)
  {
+  if (BGDirty) { BGDirty=0; ColourScreen (); VDP.ScreenChanged=1; }
   RefreshScreen(VDP.ScreenChanged);
   VDP.ScreenChanged=0;
  }
@@ -3552,6 +3675,22 @@ int Coleco_InstallCart (const byte *image,int size)
  return 1;
 }
 
+/* Pull the cartridge out: the slot reads FF. */
+void Coleco_RemoveCart (void)
+{
+ if (!CART) return;
+ memset (CART,0xFF,1024*1024);
+ CartSize=0;
+ DetectCartMapper ();
+ if (CartMapped ()) MapCartridge ();
+}
+
+/* A cheat: one byte of the cartridge ROM. */
+void Coleco_PatchCart (int addr,int value)
+{
+ if (CART && addr>=0 && addr<1024*1024) CART[addr]=(byte)value;
+}
+
 /****************************************************************************/
 /*** This function is called every interrupt. It checks if a VDP or a     ***/
 /*** spinner interrupt should occur                                       ***/
@@ -3563,7 +3702,9 @@ int Z80_Interrupt (void)
  /* Let the audio thread know how far emulated time has advanced. */
  SoundSync ();
 #endif
+ Speech_Sync ();                      /* run the speech chip to this time   */
  FujiCart_Poll ();
+ LinkPort_Poll ();
  for (i=0;i<4;++i)
  {
   if (disk_timeout[i])
