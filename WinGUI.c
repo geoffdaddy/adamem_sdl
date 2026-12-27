@@ -772,6 +772,11 @@ static void BuildMenus (void)
  { static const char *l[]={"Off: no write is ever lost","On: too-fast writes are lost, as on hardware"},
                      *v[]={"0","1"};
    Radio (s,"vramtiming",l,v,N(l),0,AT_ONCE); }
+ s=Sub (m,"Video &timing");
+ { static const char *l[]={"Automatic: by video chip","Stock TMS9918A: 228 cycles a line, 262 lines",
+                           "F18A V1.9: 227.37 cycles a line, 262.5 lines","Old: one frame is 1/60 s"},
+                     *v[]={"auto","stock","f18a","legacy"};
+   Radio (s,"vtiming",l,v,N(l),0,AT_RESTART); }
  s=Sub (m,"&Window size");
  { static const char *l[]={"256x212","512x212","512x424","1280x720","1920x1080"},
                      *v[]={"0","1","2","3","4"};

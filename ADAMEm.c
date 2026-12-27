@@ -62,6 +62,9 @@ char *Options[]=
   "link", //63
   "speech", //64
   "speechrom", //65
+  "vtiming", //66
+  "linecycles", //67
+  "hoffset", //68
   NULL
 };
 
@@ -85,6 +88,9 @@ char *AbvOptions[]=
   "ln", //63
   "spk", //64
   "spr", //65
+  "vtm", //66
+  "lc", //67
+  "ho", //68
   NULL
 };
 
@@ -668,6 +674,42 @@ static int ParseOptions (int argc,char *argv[])
            else
                F18A_VramTiming=atoi (argv[N])!=0;
            break;
+       case 66:                          /* -vtiming auto|stock|f18a|legacy */
+           N++;
+           if (N>=argc)
+               misparm=1;
+           else if (!strcmp (argv[N],"auto"))   F18A_Timing=F18A_TIMING_AUTO;
+           else if (!strcmp (argv[N],"stock"))  F18A_Timing=F18A_TIMING_STOCK;
+           else if (!strcmp (argv[N],"f18a"))   F18A_Timing=F18A_TIMING_F18A;
+           else if (!strcmp (argv[N],"legacy")) F18A_Timing=F18A_TIMING_LEGACY;
+           else
+           {
+               printf("-vtiming: use auto, stock, f18a or legacy\n");
+               return 0;
+           }
+           break;
+       case 67:                          /* -linecycles <T-states per line> */
+           N++;
+           if (N>=argc)
+               misparm=1;
+           else
+           {
+               double lc=atof (argv[N]);
+               if (lc!=0.0 && (lc<100.0 || lc>400.0))
+               {
+                   printf("-linecycles: 100 to 400 T-states, or 0 for the profile's own\n");
+                   return 0;
+               }
+               F18A_LineT1000=(int)(lc*1000.0+0.5);
+           }
+           break;
+       case 68:                          /* -hoffset <pixels>              */
+           N++;
+           if (N>=argc)
+               misparm=1;
+           else
+               F18A_HOffset=atoi (argv[N]);
+           break;
        case 63:                          /* -link loop|listen:port|host:port|off */
            N++;
            if (N>=argc || !LinkPort_Set (argv[N]))
@@ -743,6 +785,9 @@ static int GetCartName (int argc,char *argv[])
     case 63:                             /* -link spec                      */
     case 64:                             /* -speech 0|1|2                   */
     case 65:                             /* -speechrom <file>               */
+    case 66:                             /* -vtiming <profile>              */
+    case 67:                             /* -linecycles <n>                 */
+    case 68:                             /* -hoffset <n>                    */
              N++;
              if (N>=argc)
               return 0;
@@ -967,7 +1012,8 @@ static void GetPath (char *szFullPath,char *szPath,char *szFile)
  V(LPTName) V(SoundName) V(SaveSnapshot) V(RAMPages) V(DiskSpeed) \
  V(TapeSpeed) V(syncemu) V(Z80_Trap) V(Z80_Trace) V(videomode) \
  V(AutoText80) V(PalNum) V(Support5thSprite) V(ntscFilter) V(F18A_On) \
- V(F18A_Chip) V(F18A_VramTiming) V(calibrate) V(expansionmode) \
+ V(F18A_Chip) V(F18A_VramTiming) V(F18A_Timing) V(F18A_LineT1000) \
+ V(F18A_HOffset) V(calibrate) V(expansionmode) \
  V(joystick) V(keypadmode) V(mouse_sens) V(swapbuttons) V(szKeys) \
  V(mastervolume) V(soundmode) V(soundquality) V(panning) V(reverb) \
  V(chorus) V(PrnType) V(FujiNetPort) V(SkipCliOptions) V(SaveCPU)

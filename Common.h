@@ -652,6 +652,14 @@ void RefreshScreen (int ScreenChanged)
     int P=WIDTH*(HEIGHT-192)/2+(WIDTH-256)/2,X,Y;
     for (Y=0;Y<192;++Y,P+=WIDTH)
      for (X=0;X<256;++X) PutPixel (P+X,PalBuf[S[Y*256+X]&15]);
+    /* The lines above and below the picture, each in the backdrop colour
+       it had when the beam drew it */
+    for (Y=0;Y<(HEIGHT-192)/2;++Y)
+    {
+     int T=WIDTH*((HEIGHT-192)/2-1-Y),B=WIDTH*((HEIGHT-192)/2+192+Y);
+     int CT=PalBuf[F18A_BorderIndex (-1-Y)&15],CB=PalBuf[F18A_BorderIndex (Y)&15];
+     for (X=0;X<WIDTH;++X) { PutPixel (T+X,CT); PutPixel (B+X,CB); }
+    }
    }
    else
    switch((VDP.Reg[0]&0x02)|(VDP.Reg[1]&0x18))

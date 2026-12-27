@@ -16,6 +16,16 @@ CHANGED IN THIS VERSION
   LINKPORT.md             how to use the link
   SP0256.c/.h, SP0256Tab.h, Speech.c/.h, SPEECH.md   new: Lundy and EVE speech modules (-speech, -speechrom)
   Coleco.c                backdrop colour repainted once per frame (raster bars: 10 -> 60 fps)
+  Z80.c                   instruction costs corrected: LD H/L,(IX+d), DD/FD
+                          before a plain opcode, undefined ED and DDCB
+                          opcodes, and the time taken to accept an interrupt
+  F18A.c, F18A.h, Common.h   scanline and frame length by video timing
+                          profile (-vtiming stock|f18a|legacy|auto,
+                          -linecycles); a write to VDP register 7 shows from
+                          the pixel the beam had reached (-hoffset moves it);
+                          the border lines above and below the picture each
+                          keep their own backdrop colour
+  ADAMEm.c, Help.h, WinGUI.c   the options above; Video > Video timing
 
 extras\ holds the Z80 source (TASM dialect) of the fixed CVOS ROM and of the
 four player game frame.

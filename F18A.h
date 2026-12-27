@@ -25,6 +25,18 @@ extern int F18A_On;                     /* 1: this module drives the VDP    */
 extern int F18A_Chip;                   /* F18A_CHIP_TMS9918 or _F18A       */
 extern int F18A_VramTiming;             /* 1: TMS9918A VRAM access slots    */
 unsigned F18A_DroppedAccesses (void);   /* bytes lost to fast CPU access    */
+
+/* Video timing profile: how long a scanline and a frame are               */
+#define F18A_TIMING_AUTO   (-1)         /* stock, or f18a with -vdp f18a    */
+#define F18A_TIMING_LEGACY 0            /* frame = 1/IFreq s of CPU time    */
+#define F18A_TIMING_STOCK  1            /* TMS99x8A: 228 T-states x 262/313 */
+#define F18A_TIMING_F18A   2            /* F18A V1.9: 227.3727 x 262.5      */
+extern int F18A_Timing;                 /* F18A_TIMING_xxx                  */
+extern int F18A_LineT1000;              /* >0: line length, 1/1000 T-state  */
+extern int F18A_HOffset;                /* shift of a register 7 edge, dots */
+int  F18A_BorderIndex (int row);        /* backdrop of a border line        */
+long long F18A_LineLength (void);       /* T-states per line  x 65536       */
+long long F18A_FrameLength (void);      /* T-states per frame x 65536       */
 #define F18A_FULL (F18A_On && F18A_Chip==F18A_CHIP_F18A)
 
 void F18A_Reset (void);                 /* power-on state                   */

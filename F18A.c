@@ -6,11 +6,15 @@
 /** documentation; its behaviour was checked against Gearcoleco's F18A     **/
 /** core, which was used as a test reference only.                          **/
 /**                                                                        **/
-/** Timing: a frame is Z80_IPeriod*1000/IFreq T-states (the same as the    **/
-/** rest of ADAMEm) split into 262 (60 Hz) or 313 (50 Hz) lines. Line n is **/
-/** drawn when the Z80 clock passes the end of line n, so register and     **/
-/** VRAM writes made in the middle of the frame show up on the lines that  **/
-/** follow them. The Z80 core calls F18A_Event() at the next time an       **/
+/** Timing: the length of a scanline in Z80 T-states is set by the video   **/
+/** timing profile (F18A_Timing, see SetTiming): 228 for a TMS99x8A, about **/
+/** 227.37 for an F18A's VGA signal, or the old "one frame is              **/
+/** Z80_IPeriod*1000/IFreq T-states" split into 262 (60 Hz) or 313 (50 Hz) **/
+/** lines. Line n is drawn when the Z80 clock passes the end of line n, so **/
+/** register and VRAM writes made in the middle of the frame show up on    **/
+/** the lines that follow them; a write to register 7 (text colours and    **/
+/** backdrop) also shows from the pixel the beam had reached.              **/
+/** The Z80 core calls F18A_Event() at the next time an                    **/
 /** interrupt can rise (the line interrupt or the vertical blank), so      **/
 /** the NMI arrives on the right line.                                      **/
 /****************************************************************************/
@@ -35,6 +39,8 @@ static byte *VRAM=OwnVRAM;              /* ADAMEm's VDP.VRAM once set       */
 /* Line-buffer pixel flags */
 #define PX_OPAQUE   1
 #define PX_PRIORITY 2
+
+#define LINE_PX 342                     /* pixel clocks (dots) per line     */
 
 /* Hblank start offset used for status register 1, in 1/228 of a line */
 #define HBLANK_PART 37
@@ -98,6 +104,26 @@ static struct
 } F;
 
 int F18A_VramTiming=0;
+
+/* Video timing profile. Kept outside F so that save states keep their    */
+/* layout; SetTiming() works these out again after a load.                */
+int F18A_Timing=F18A_TIMING_AUTO;       /* F18A_TIMING_xxx                  */
+int F18A_LineT1000=0;                   /* own line length, 1/1000 T-state  */
+int F18A_HOffset=0;                     /* register 7 edge shift, pixels    */
+static long long LineQ=228LL<<16;       /* T-states per line, 16.16         */
+static long long FrameQ=(228LL<<16)*262;/* T-states per frame, 16.16        */
+static unsigned T0Frac=0;               /* fraction of F.T0, 1/65536        */
+
+/* Register 7 writes made while the current line is on its way: the dot   */
+/* (512 grid) from which each shows and the value before it.              */
+#define MAX_R7EV 32
+static struct { short x; byte old; } R7Ev[MAX_R7EV];
+static int R7N=0;
+
+/* Backdrop of the lines above and below the picture (24 each; the last   */
+/* entry of TopBd is the line just above line 0)                          */
+#define BORDER_LINES 24
+static byte TopBd[BORDER_LINES],BotBd[BORDER_LINES];
 
 static word Work[F18A_HEIGHT][F18A_WIDTH];  /* frame being drawn            */
 static byte IdxWork[192][256];              /* TMS9918A: colour indices     */
@@ -165,6 +191,33 @@ static void UpdateCounter (void)
 }
 
 static void GpuLoad (int run);
+static unsigned LineEnd (int n);
+
+/* The picture's left edge is 14 dots after the point where this module    */
+/* starts a line (the moment the frame flag rises on line 192): in         */
+/* openMSX's TMS9918A model the flag rises at VDP clock 202 of a line and  */
+/* the Graphics picture starts at clock 258, 4 clocks to a dot. Text mode  */
+/* starts 6 dots later on the chip and is drawn 8 dots in here.            */
+#define PICTURE_DOT 14
+
+/* Register 7 is about to change: remember where on the line the beam is.  */
+/* Z80_CyclesNow() is the end of the OUT instruction, which is when the    */
+/* chip latches the byte.                                                  */
+static void NoteReg7 (byte old)
+{
+ unsigned now=Z80_CyclesNow(),start=F.Line? LineEnd (F.Line-1):F.T0;
+ long long t=(long long)(int)(now-start)<<16;
+ int x;
+ if (F.Line>=F.H || R7N>=MAX_R7EV || t<0) return;
+ x=(int)((t*LINE_PX*2)/LineQ)-PICTURE_DOT*2+F18A_HOffset*2;
+ if (F.Reg[1]&0x10) x+=4;               /* text: 8 dots in, not 6          */
+ if (x<=0) return;                      /* before the picture: whole line  */
+ if (x>F18A_WIDTH) x=F18A_WIDTH;        /* after it: the next line         */
+ R7Ev[R7N].x=(short)x;
+ R7Ev[R7N].old=old;
+ ++R7N;
+}
+
 static void WriteReg (int r,byte v,int gpu)
 {
  switch (r)
@@ -175,6 +228,10 @@ static void WriteReg (int r,byte v,int gpu)
   case 4:  F.Reg[4]=v&0x07; break;
   case 5:  F.Reg[5]=v&0x7F; break;
   case 6:  F.Reg[6]=v&0x07; break;
+  case 7:
+   if (v!=F.Reg[7] && !gpu) NoteReg7 (F.Reg[7]);
+   F.Reg[7]=v;
+   break;
   case 10: F.Reg[10]=v&0x0F; break;
   case 15:
    UpdateCounter ();
@@ -440,8 +497,9 @@ static void SpriteLine (int y,int rows30,int secm)
  }
 }
 
-/* Draw active line y (0..F.H-1) of the frame */
-static void RenderLine (int y)
+/* Draw dots xa..xb-1 (512 grid) of active line y (0..F.H-1) with the      */
+/* registers as they are now                                               */
+static void RenderSpan (int y,int xa,int xb)
 {
  int m1=F.Reg[1]&0x10,m2=F.Reg[1]&0x08,m3=F.Reg[0]&0x02,m4=F.Reg[0]&0x04;
  int t40=m1 && !m4,t80=m1 && m4,mc=!m1 && m2,g2=!m1 && !m2 && m3;
@@ -460,7 +518,7 @@ static void RenderLine (int y)
   if (F.Unlocked && (F.Reg[49]&0x80)) TileLine (y,1,rows30? 30:24,t40,t80,mc,g2,ecm);
   if (!(t40||t80) || F.Unlocked) SpriteLine (y,rows30,secm);
  }
- for (x=0;x<F18A_WIDTH;++x)
+ for (x=xa;x<xb;++x)
  {
   int c=TileCol[x];
   if (SprFlg[x>>1] && (TileFlg[x]&(PX_OPAQUE|PX_PRIORITY))!=(PX_OPAQUE|PX_PRIORITY))
@@ -470,13 +528,39 @@ static void RenderLine (int y)
  }
 }
 
+/* Draw active line y. Usually one span; when register 7 was written while */
+/* the beam was on this line, each stretch gets the value it had then.     */
+static void RenderLine (int y)
+{
+ byte last=F.Reg[7];
+ int k,xa=0;
+ if (!R7N) { RenderSpan (y,0,F18A_WIDTH); return; }
+ for (k=0;k<R7N;++k)
+ {
+  int xb=R7Ev[k].x&~1;                  /* whole 256-grid pixels            */
+  if (xb>xa)
+  {
+   F.Reg[7]=R7Ev[k].old;
+   RenderSpan (y,xa,xb);
+   xa=xb;
+  }
+ }
+ F.Reg[7]=last;
+ if (xa<F18A_WIDTH) RenderSpan (y,xa,F18A_WIDTH);
+}
+
 /* Fill the border lines of a 192-line frame and publish it */
 static void FinishFrame (void)
 {
  int y,b=(F18A_HEIGHT-F.H)/2,x;
- word bd=F.Pal565[Backdrop ()];
- for (y=0;y<b;++y)
-  for (x=0;x<F18A_WIDTH;++x) Work[y][x]=Work[F18A_HEIGHT-1-y][x]=bd;
+ /* Each border line has the backdrop it had when the beam drew it: the   */
+ /* top ones just now, the bottom ones in the frame before (this frame's  */
+ /* are still to come).                                                   */
+ for (y=0;y<b && y<BORDER_LINES;++y)
+ {
+  word t=F.Pal565[TopBd[BORDER_LINES-1-y]&63],u=F.Pal565[BotBd[y]&63];
+  for (x=0;x<F18A_WIDTH;++x) { Work[b-1-y][x]=t; Work[b+F.H+y][x]=u; }
+ }
  if (F18A_Chip==F18A_CHIP_F18A) memcpy (Shown,Work,sizeof(Shown));
  else memcpy (IdxShown,IdxWork,sizeof(IdxShown));
  F.NewFrame=1;
@@ -935,19 +1019,63 @@ static void GpuLoad (int run)
 /****************************************************************************/
 /** Timing                                                                 **/
 /****************************************************************************/
+/* Line and frame length from the video timing profile.                   */
+/*  stock  a TMS9918A/9928A/9929A line is 342 pixel clocks of              */
+/*         10.738635 MHz / 2, which is 228 Z80 T-states of 3.579545 MHz;   */
+/*         262 (313) lines.                                                */
+/*  f18a   F18A V1.9 firmware: a VGA line is 794 clocks of 25 MHz and one  */
+/*         TMS line is two of them, 63.52 us = 227.3727 T-states; a frame  */
+/*         is 525 VGA lines = 262.5 TMS lines (f18a_vga_cont_640_60.vhd).  */
+/*         Only at 60 Hz; at 50 Hz this is the stock timing.               */
+/*  legacy one frame is Z80_IPeriod*1000/IFreq T-states (59,650 at 60 Hz). */
+/* The lengths follow the emulated CPU speed (Z80_IPeriod is 3579 T-states */
+/* at 100 %).                                                              */
+#define F18A_LINE_Q 14901098LL          /* 227.3727 * 65536                 */
+static void SetTiming (void)
+{
+ int mode=F18A_Timing;
+ long long ip=Z80_IPeriod>0? Z80_IPeriod:3579;
+ F.NL=(IFreq==50)? 313:262;
+ if (mode<0 || mode>F18A_TIMING_F18A)
+  mode=(F18A_Chip==F18A_CHIP_F18A)? F18A_TIMING_F18A:F18A_TIMING_STOCK;
+ if (F18A_LineT1000>0)
+ {
+  LineQ=(((long long)F18A_LineT1000<<16)/1000)*ip/3579;
+  FrameQ=(mode==F18A_TIMING_F18A && F.NL==262)? LineQ*525/2:LineQ*F.NL;
+ }
+ else if (mode==F18A_TIMING_LEGACY)
+ {
+  FrameQ=((ip*1000)/(IFreq>0? IFreq:60))<<16;
+  LineQ=FrameQ/F.NL;
+ }
+ else if (mode==F18A_TIMING_F18A && F.NL==262)
+ {
+  LineQ=F18A_LINE_Q*ip/3579;
+  FrameQ=LineQ*525/2;
+ }
+ else
+ {
+  LineQ=(228LL<<16)*ip/3579;
+  FrameQ=LineQ*F.NL;
+ }
+ if (LineQ<(8LL<<16)) LineQ=8LL<<16;
+ if (FrameQ<LineQ*F.NL) FrameQ=LineQ*F.NL;
+ F.FC=(int)(FrameQ>>16);
+}
+
 static void StartFrame (void)
 {
- F.NL=(IFreq==50)? 313:262;
- F.FC=(int)(((long long)Z80_IPeriod*1000)/(IFreq>0? IFreq:60));
- if (F.FC<F.NL) F.FC=F.NL;
+ SetTiming ();
  F.H=(F.Unlocked && (F.Reg[49]&0x40))? 240:192;
  F.Line=0;
 }
 
-/* T-state at which line n ends */
+/* T-state at which line n ends. The last line runs to the end of the     */
+/* frame (half a line longer with the F18A's 262.5 lines).                 */
 static unsigned LineEnd (int n)
 {
- return F.T0+(unsigned)(((long long)(n+1)*F.FC)/F.NL);
+ long long q=(n+1>=F.NL)? FrameQ:(long long)(n+1)*LineQ;
+ return F.T0+(unsigned)((q+T0Frac)>>16);
 }
 
 /* End of line n: draw it, raise the flags, move to line n+1 */
@@ -955,6 +1083,9 @@ static void EndOfLine (void)
 {
  int n=F.Line;
  if (n<F.H) RenderLine (n);
+ R7N=0;
+ if (n>=F.H && n<F.H+BORDER_LINES) BotBd[n-F.H]=(byte)Backdrop ();
+ if (n>=F.NL-BORDER_LINES) TopBd[n-(F.NL-BORDER_LINES)]=(byte)Backdrop ();
  if (n==F.H-1) FinishFrame ();
  if (n==F.H)
  {
@@ -965,6 +1096,7 @@ static void EndOfLine (void)
  if (++F.Line>=F.NL)
  {
   F.T0=LineEnd (F.NL-1);
+  T0Frac=(unsigned)((FrameQ+T0Frac)&0xFFFF);
   StartFrame ();
  }
  if (F.Reg[19] && F.Line==F.Reg[19]) F.LinePending=1;
@@ -1023,7 +1155,7 @@ int F18A_Event (void)
 /** border; never too fast with the display off or in the vertical border.**/
 /** A line is 342 pixel clocks; the picture is its first 256.             **/
 /****************************************************************************/
-#define LINE_PX 342
+/* (LINE_PX is defined near the top of the file) */
 
 /* Earliest slot at or after T-state t, as a T-state. During the picture */
 /* the CPU gets a slot every 'act' pixel clocks; in the horizontal blank  */
@@ -1034,9 +1166,10 @@ static unsigned SlotAfter (unsigned t)
  int rel=(int)(t-F.T0),n,p,act,hb,q;
  long long lt;
  if (rel<0) rel=0;
- n=(int)(((long long)rel*F.NL)/F.FC);
- lt=((long long)n*F.FC)/F.NL;                 /* start of line n, rel. T0 */
- p=(int)(((rel-lt)*LINE_PX*F.NL)/F.FC)+7;     /* 7 dots: request latency  */
+ n=(int)(((long long)rel<<16)/LineQ);
+ if (n>=F.NL) n=F.NL-1;                       /* the F18A's half line     */
+ lt=((long long)n*LineQ)>>16;                 /* start of line n, rel. T0 */
+ p=(int)((((rel-lt)<<16)*LINE_PX)/LineQ)+7;   /* 7 dots: request latency  */
  if ((n%F.NL)>=F.H || !(F.Reg[1]&0x40))
   { act=4; hb=4; }                            /* blank: never too fast    */
  else if (F.Reg[1]&0x10) { act=6; hb=6; }     /* text: 6 dots             */
@@ -1050,7 +1183,7 @@ static unsigned SlotAfter (unsigned t)
   if (p<=256-act+hb) q=256-act+hb;
   if (q>=LINE_PX) q=LINE_PX;                  /* first slot of next line  */
  }
- return F.T0+(unsigned)(lt+((long long)q*F.FC)/((long long)LINE_PX*F.NL));
+ return F.T0+(unsigned)(lt+((((long long)q*LineQ)/LINE_PX)>>16));
 }
 
 /* Carry out the waiting access if its slot has come */
@@ -1171,7 +1304,7 @@ static byte StatusReg (int n)
   case 1:
   {
    unsigned now=Z80_CyclesNow(),start=F.Line? LineEnd (F.Line-1):F.T0;
-   int part=(int)(((long long)(now-start)*228*F.NL)/F.FC);
+   int part=(int)((((long long)(now-start)<<16)*228)/LineQ);
    int blank=F.Line>=F.H || part<HBLANK_PART;
    return (byte)(0xE0|(blank? 2:0)|(F.LinePending? 1:0));
   }
@@ -1217,6 +1350,9 @@ void F18A_Reset (void)
  for (i=0;i<64;++i) { F.Pal[i]=DefaultPalette[i]; SetPal565 (i); }
  F.First=1;
  F.T0=Z80_CyclesNow();
+ T0Frac=0; R7N=0;
+ memset (TopBd,0,sizeof(TopBd));
+ memset (BotBd,0,sizeof(BotBd));
  F.CntT=F.GpuT=F.T0;
  F.Reg[54]=0x40;                        /* GPU idle, PC at GPU RAM          */
  GpuLoad (0);
@@ -1230,6 +1366,18 @@ void F18A_Reset (void)
 
 const word *F18A_Screen (void) { return &Shown[0][0]; }
 const byte *F18A_IndexScreen (void) { return &IdxShown[0][0]; }
+
+/* Backdrop colour index of a border line: row -1 is the line just above  */
+/* the picture, -2 the one above it; row 0 the first line below it.       */
+int F18A_BorderIndex (int row)
+{
+ if (row<0) return row>=-BORDER_LINES? TopBd[BORDER_LINES+row]:TopBd[0];
+ return row<BORDER_LINES? BotBd[row]:BotBd[BORDER_LINES-1];
+}
+
+/* T-states per line and per frame, times 65536 (for tests and displays)  */
+long long F18A_LineLength (void)  { return LineQ; }
+long long F18A_FrameLength (void) { return FrameQ; }
 
 void F18A_SetVRAM (byte *p) { VRAM=p? p:OwnVRAM; }
 
@@ -1276,6 +1424,10 @@ int F18A_LoadState (FILE *f)
  if (fread (tag,1,8,f)!=8 || memcmp (tag,F18A_STATE_TAG,8)) return -1;
  if (fread (&F,sizeof(F),1,f)!=1) return -1;
  F.T0=now-F.T0;
+ T0Frac=0; R7N=0;
+ SetTiming ();                          /* the profile is a setting, not state */
+ memset (TopBd,Backdrop (),sizeof(TopBd));
+ memset (BotBd,Backdrop (),sizeof(BotBd));
  F.CntT=F.GpuT=now;
  F.NMIReq=0;
  if (F18A_On) ArmEvent ();
