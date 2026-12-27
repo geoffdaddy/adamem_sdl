@@ -44,7 +44,7 @@ Mac OS support via Xcode project (still cleaning these up, stay tuned).
   change it on every scanline ran at about 10 frames per second. The repaint is now done once per
   frame (60 fps).
 - **Video and CPU timing**: the line-by-line video modes take scanline and frame length from a profile
-  (`-vtiming auto|stock|f18a|legacy`, `-linecycles <n>`, menu Video > Video timing). A write to VDP register 7
+  (`-vtiming auto|stock|f18a|f18a18|legacy`, `-linecycles <n>`, menu Video > Video timing). A write to VDP register 7
   shows from the pixel the beam had reached, and each border line keeps its own backdrop colour, which raster
   programs need. `-hoffset <pixels>` moves that point to match a console; `-vtiming legacy` gives the old
   behaviour. Z80 instruction costs were corrected (`LD H/L,(IX+d)`, DD/FD prefixes, undefined ED/DDCB opcodes,

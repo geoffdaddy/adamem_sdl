@@ -681,10 +681,12 @@ static int ParseOptions (int argc,char *argv[])
            else if (!strcmp (argv[N],"auto"))   F18A_Timing=F18A_TIMING_AUTO;
            else if (!strcmp (argv[N],"stock"))  F18A_Timing=F18A_TIMING_STOCK;
            else if (!strcmp (argv[N],"f18a"))   F18A_Timing=F18A_TIMING_F18A;
+           else if (!strcmp (argv[N],"f18a19")) F18A_Timing=F18A_TIMING_F18A;
+           else if (!strcmp (argv[N],"f18a18")) F18A_Timing=F18A_TIMING_F18A18;
            else if (!strcmp (argv[N],"legacy")) F18A_Timing=F18A_TIMING_LEGACY;
            else
            {
-               printf("-vtiming: use auto, stock, f18a or legacy\n");
+               printf("-vtiming: use auto, stock, f18a (same as f18a19), f18a18 or legacy\n");
                return 0;
            }
            break;

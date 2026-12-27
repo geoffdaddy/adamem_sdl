@@ -26,6 +26,8 @@ CHANGED IN THIS VERSION
                           the border lines above and below the picture each
                           keep their own backdrop colour
   ADAMEm.c, Help.h, WinGUI.c   the options above; Video > Video timing
+  F18A.c, F18A.h, ADAMEm.c, Help.h, WinGUI.c   video timing profile f18a18 (F18A firmware V1.8 or
+                          older: 229.09 T-states a line); f18a19 is an alias of f18a
 
 extras\ holds the Z80 source (TASM dialect) of the fixed CVOS ROM and of the
 four player game frame.

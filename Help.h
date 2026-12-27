@@ -35,6 +35,8 @@ char *HelpText[] =
   "                                        line, 262 (313) lines a frame",
   "                               f18a   - F18A V1.9: 227.37 T-states a",
   "                                        line, 262.5 lines a frame",
+  "                               f18a18 - F18A V1.8 or older: 229.09",
+  "                                        T-states a line, 262.5 lines",
   "                               legacy - frame of 1/60 (1/50) s, as before",
   "                               auto   - stock, or f18a with -vdp f18a",
   "  -linecycles [-lc] <n>      - Own line length in T-states, e.g. 227.5",

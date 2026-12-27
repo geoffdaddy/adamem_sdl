@@ -31,6 +31,7 @@ unsigned F18A_DroppedAccesses (void);   /* bytes lost to fast CPU access    */
 #define F18A_TIMING_LEGACY 0            /* frame = 1/IFreq s of CPU time    */
 #define F18A_TIMING_STOCK  1            /* TMS99x8A: 228 T-states x 262/313 */
 #define F18A_TIMING_F18A   2            /* F18A V1.9: 227.3727 x 262.5      */
+#define F18A_TIMING_F18A18 3            /* F18A V1.8-: 229.0909 x 262.5     */
 extern int F18A_Timing;                 /* F18A_TIMING_xxx                  */
 extern int F18A_LineT1000;              /* >0: line length, 1/1000 T-state  */
 extern int F18A_HOffset;                /* shift of a register 7 edge, dots */

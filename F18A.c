@@ -1031,17 +1031,20 @@ static void GpuLoad (int run)
 /* The lengths follow the emulated CPU speed (Z80_IPeriod is 3579 T-states */
 /* at 100 %).                                                              */
 #define F18A_LINE_Q 14901098LL          /* 227.3727 * 65536                 */
+/*  f18a18 F18A firmware V1.8 and older counted 800 clocks a VGA line:      */
+/*         2 x 800 x 40 ns = 64 us = 229.0909 T-states; 262.5 lines.        */
+#define F18A18_LINE_Q 15013702LL        /* 229.0909 * 65536                 */
 static void SetTiming (void)
 {
  int mode=F18A_Timing;
  long long ip=Z80_IPeriod>0? Z80_IPeriod:3579;
  F.NL=(IFreq==50)? 313:262;
- if (mode<0 || mode>F18A_TIMING_F18A)
+ if (mode<0 || mode>F18A_TIMING_F18A18)
   mode=(F18A_Chip==F18A_CHIP_F18A)? F18A_TIMING_F18A:F18A_TIMING_STOCK;
  if (F18A_LineT1000>0)
  {
   LineQ=(((long long)F18A_LineT1000<<16)/1000)*ip/3579;
-  FrameQ=(mode==F18A_TIMING_F18A && F.NL==262)? LineQ*525/2:LineQ*F.NL;
+  FrameQ=((mode==F18A_TIMING_F18A || mode==F18A_TIMING_F18A18) && F.NL==262)? LineQ*525/2:LineQ*F.NL;
  }
  else if (mode==F18A_TIMING_LEGACY)
  {
@@ -1051,6 +1054,11 @@ static void SetTiming (void)
  else if (mode==F18A_TIMING_F18A && F.NL==262)
  {
   LineQ=F18A_LINE_Q*ip/3579;
+  FrameQ=LineQ*525/2;
+ }
+ else if (mode==F18A_TIMING_F18A18 && F.NL==262)
+ {
+  LineQ=F18A18_LINE_Q*ip/3579;
   FrameQ=LineQ*525/2;
  }
  else
