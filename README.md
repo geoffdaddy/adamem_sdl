@@ -25,3 +25,27 @@ The Linux target can be built with 'make sdl' as long as the libsdl2 libraries a
 The Windows target is built using the Visual Studio solution.
 
 Mac OS support via Xcode project (still cleaning these up, stay tuned).
+
+
+## What's new in this fork
+
+- **CVOS serial link** (`-link`): link two or more ADAMEm machines over TCP. It emulates the
+  ColecoVision expansion-port communication hardware: a 16550 UART at ports 10h-17h and the
+  bit-bang port at 18h. One side listens (`-link listen:4711`), the others connect
+  (`-link HOST:4711`); `-link loop` is a loopback test. See [LINKPORT.md](LINKPORT.md).
+  `extras/` has the fixed CVOS 0.13 source and a frame for a four-player game.
+- **Menu build** (`adamemw`): a Windows menu GUI (`WinGUI.c`) with Hardware > CVOS link to another PC,
+  and the built-in ROM images (`BuiltinROMs.c`).
+- **Speech modules** (`-speech 1|2`, `-speechrom <file>`): the Lundy (ports 43h-45h) and EVE
+  (8255 at 48h-4Bh) SP0256-AL2 speech add-ons. The SP0256 core is MAME's (BSD-3-Clause).
+  The mask ROM `sp0256-al2.bin` is not included; without it only the BUSY timing runs and the
+  output is silent. See [SPEECH.md](SPEECH.md).
+- **Raster-bar fix**: a backdrop colour change used to repaint the whole window, so programs that
+  change it on every scanline ran at about 10 frames per second. The repaint is now done once per
+  frame (60 fps).
+- **Crash fix**: the TDOS screen check read outside memory in ColecoVision mode.
+
+Building on Windows: install the Visual Studio C++ Build Tools and the SDL2 VC development package
+(set `SDL2_DIR` if it is not in `C:\SDL2-2.0.12`), then run `build_msvc.bat`; it writes `adamem.exe` and
+`adamemw.exe` to `build\`. Only the Windows build has been tested with these additions; `Makefile.SDL`
+lists the new files but has not been built.

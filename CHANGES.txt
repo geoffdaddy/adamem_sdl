@@ -14,6 +14,8 @@ CHANGED IN THIS VERSION
                           memory in ColecoVision mode
   Makefile.SDL, build_msvc.bat     build LinkPort.c
   LINKPORT.md             how to use the link
+  SP0256.c/.h, SP0256Tab.h, Speech.c/.h, SPEECH.md   new: Lundy and EVE speech modules (-speech, -speechrom)
+  Coleco.c                backdrop colour repainted once per frame (raster bars: 10 -> 60 fps)
 
 extras\ holds the Z80 source (TASM dialect) of the fixed CVOS ROM and of the
 four player game frame.
