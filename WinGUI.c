@@ -798,6 +798,11 @@ static void BuildMenus (void)
  { static const char *l[]={"fujinet-pc (127.0.0.1:9995)","FujiNet Go (127.0.0.1:11502)","Off"},
                      *v[]={"127.0.0.1:9995","127.0.0.1:11502","off"};
    Radio (s,"fujicart",l,v,N(l),0,AT_RESTART); }
+ s=Sub (m,"S&peech synthesizer module (SP0256)");
+ { static const char *l[]={"Off","Lundy (ports 43H-45H)","EVE SS-CC (ports 48H-4BH)"},
+                     *v[]={"0","1","2"};
+   Radio (s,"speech",l,v,N(l),0,AT_RESTART); }
+ AddItem (s,"SP0256-AL2 ROM file...",K_FILE,"speechrom",F_ROM,0,AT_RESTART);
  s=Sub (m,"&Controller expansion");
  { static const char *l[]={"None","Roller controller (mouse)",
                            "Roller controller (analogue joystick)",
