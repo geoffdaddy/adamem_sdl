@@ -18,6 +18,7 @@
 #include "FujiCart.h"
 #include "LinkPort.h"
 #include "Speech.h"
+#include "Extras.h"
 #include "F18A.h"
 #include "WinGUI.h"
 #ifdef MSDOS
@@ -68,6 +69,8 @@ char *Options[]=
   "persistence", //69
   "persistmode", //70
   "g2mask", //71
+  "modem", //72
+  "pdf", //73
   NULL
 };
 
@@ -97,6 +100,8 @@ char *AbvOptions[]=
   "pers", //69
   "pm", //70
   "g2m", //71
+  "mo", //72
+  "pd", //73
   NULL
 };
 
@@ -753,6 +758,20 @@ static int ParseOptions (int argc,char *argv[])
                return 0;
            }
            break;
+       case 72:                          /* -modem 0|1                     */
+           N++;
+           if (N>=argc)
+               misparm=1;
+           else
+               Modem_Set (atoi (argv[N]));
+           break;
+       case 73:                          /* -pdf <file>                    */
+           N++;
+           if (N>=argc)
+               misparm=1;
+           else
+               Pdf_Start (argv[N]);
+           break;
        case 63:                          /* -link loop|listen:port|host:port|off */
            N++;
            if (N>=argc || !LinkPort_Set (argv[N]))
@@ -834,6 +853,8 @@ static int GetCartName (int argc,char *argv[])
     case 69:                             /* -persistence <n>                */
     case 70:                             /* -persistmode avg|decay          */
     case 71:                             /* -g2mask 0|1                     */
+    case 72:                             /* -modem 0|1                      */
+    case 73:                             /* -pdf <file>                     */
              N++;
              if (N>=argc)
               return 0;
@@ -1363,6 +1384,7 @@ NewMachine:
   if (NetPortOpen>0) AdamNet_Shutdown ();
  }
 #endif
+ Extras_Close ();
  return 0;
 }
 

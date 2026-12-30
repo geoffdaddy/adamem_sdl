@@ -32,6 +32,7 @@
  */
 
 #include "AdamSDLSound_2.h"
+#include "Extras.h"
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -443,6 +444,7 @@ void soundData(void *userdata, Uint8 *stream, int len)
 	}
 	SDL_MemoryBarrierRelease ();
 	SDL_AtomicSet (&evq_head,(int)head);
+	Wav_Feed (stream,len);
 #ifdef SPEECH_TESTLOG
 	Speech_TestMix ((const short *)stream,n);
 #endif

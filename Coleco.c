@@ -14,6 +14,7 @@
 #include "FujiCart.h"
 #include "LinkPort.h"
 #include "Speech.h"                 /* Lundy / EVE speech modules         */
+#include "Extras.h"                 /* modem, PDF printer, WAV, typing    */
 #include "F18A.h"
 #include "BuiltinROMs.h"
 #include <stdio.h>
@@ -346,12 +347,13 @@ static void ActivisionSelect (unsigned a)
 /*** Function to read/write memory. They check for memory protection and  ***/
 /*** reads and writes to the PCB/DCB area                                 ***/
 /****************************************************************************/
+int PeekMode=0;                      /* 1: memory dump, no bank switching  */
 unsigned Z80_RDMEM (dword a)
 {
  int retval;
  /* FujiNet cartridge: its top 2K is a mailbox driven by reads */
  if (FujiCart_On && a>=FUJICART_WINDOW) return FujiCart_Read (a);
- if (CartMapper==MAPPER_MEGACART && a>=0xFFC0 && CartMapped ()) MegaCartSelect (a);
+ if (CartMapper==MAPPER_MEGACART && a>=0xFFC0 && !PeekMode && CartMapped ()) MegaCartSelect (a);
  retval=AddrTabl[a>>8][a&0xFF];
  if (PCBTable[a]) ReadPCB (a);
  return retval;
@@ -2832,6 +2834,7 @@ static void QumePrintChar (char c)
 
 static void PrintChar (char c)
 {
+ Pdf_Char ((unsigned char)c);
  if (PrnStream)
  {
   switch (PrnType)
@@ -3707,6 +3710,7 @@ int Z80_Interrupt (void)
  Speech_Sync ();                      /* run the speech chip to this time   */
  FujiCart_Poll ();
  LinkPort_Poll ();
+ Extras_Poll ();
  for (i=0;i<4;++i)
  {
   if (disk_timeout[i])

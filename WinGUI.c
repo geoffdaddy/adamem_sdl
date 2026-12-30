@@ -24,6 +24,7 @@
 #include "Z80.h"
 #include "F18A.h"
 #include "LinkPort.h"
+#include "Extras.h"
 
 extern char *Options[];                 /* ADAMEm.c: option names          */
 extern char *AbvOptions[];              /* and their short forms           */
@@ -515,6 +516,63 @@ static void Action (const char *what)
    Restart=1; Z80_Running=0;
   }
  }
+ else if (!strcmp (what,"modem"))
+ {
+  char t[400];
+  Modem_Set (!ModemEnabled);
+  sprintf (t,"%s\n\nThe modem is an 8251-style serial port at ports 5EH (data) and 5FH (control/status).\n"
+           "In your terminal program use AT commands:\n  ATDT bbs.example.com:23\n  ATH (hang up), +++ (back to commands), ATO (online)\n\n"
+           "Phone numbers can be listed in modem.txt next to the exe, one per line:  5551234=host:port",
+           ModemEnabled? "Modem ON":"Modem OFF");
+  MessageBoxA (Wnd,t,"ADAMEm modem",MB_ICONINFORMATION);
+ }
+ else if (!strcmp (what,"pdf"))
+ {
+  char f[MAXV];
+  if (Pdf_Active ()) { Pdf_Stop (); MessageBoxA (Wnd,"PDF printer stopped. The file is complete.","ADAMEm",MB_ICONINFORMATION); }
+  else if (PickFile (f,"Write printer output to PDF","PDF files (*.pdf)\0*.pdf\0",1))
+  {
+   if (!strchr (strrchr (f,'\\')? strrchr (f,'\\'):f,'.')) strcat (f,".pdf");
+   Pdf_Start (f);
+  }
+ }
+ else if (!strcmp (what,"wav"))
+ {
+  char f[MAXV];
+  if (Wav_Active ()) { Wav_Stop (); MessageBoxA (Wnd,"Recording stopped.","ADAMEm",MB_ICONINFORMATION); }
+  else if (PickFile (f,"Record sound to WAV","WAV files (*.wav)\0*.wav\0",1))
+  {
+   if (!strchr (strrchr (f,'\\')? strrchr (f,'\\'):f,'.')) strcat (f,".wav");
+   if (!Wav_Start (f,44100)) MessageBoxA (Wnd,"Could not create the file.","ADAMEm",MB_ICONWARNING);
+  }
+ }
+ else if (!strncmp (what,"type_",5))
+ {
+  char f[MAXV];
+  if (PickFile (f,"Type this text file","Text files (*.txt)\0*.txt\0All files\0*.*\0",0))
+   if (!TypeFile_Start (f,!strcmp (what,"type_slow")? -6:!strcmp (what,"type_normal")? -2:1))
+    MessageBoxA (Wnd,"Could not read that file (empty or over 1 MB).","ADAMEm",MB_ICONWARNING);
+ }
+ else if (!strcmp (what,"dumpmem") || !strcmp (what,"dumpvram"))
+ {
+  char f[MAXV]; int mem=!strcmp (what,"dumpmem");
+  if (PickFile (f,mem? "Save CPU memory":"Save video memory","Binary files (*.bin)\0*.bin\0",1))
+  {
+   if (!strchr (strrchr (f,'\\')? strrchr (f,'\\'):f,'.')) strcat (f,".bin");
+   if (!(mem? Dump_Memory (f):Dump_VRAM (f))) MessageBoxA (Wnd,"Could not write the file.","ADAMEm",MB_ICONWARNING);
+  }
+ }
+ else if (!strcmp (what,"newdisk") || !strcmp (what,"newtape"))
+ {
+  char f[MAXV]; int disk=!strcmp (what,"newdisk");
+  if (PickFile (f,disk? "Create blank disk image":"Create blank tape image",
+                disk? "Disk images (*.dsk)\0*.dsk\0":"Tape images (*.ddp)\0*.ddp\0",1))
+  {
+   if (!strchr (strrchr (f,'\\')? strrchr (f,'\\'):f,'.')) strcat (f,disk? ".dsk":".ddp");
+   if (!(disk? Blank_Disk (f):Blank_Tape (f))) MessageBoxA (Wnd,"Could not create the file.","ADAMEm",MB_ICONWARNING);
+   else MessageBoxA (Wnd,"Created. It is empty (unformatted): insert it from the Storage menu\nand format it from the ADAM (SmartWriter or CP/M format command).","ADAMEm",MB_ICONINFORMATION);
+  }
+ }
  else if (!strcmp (what,"restart")) { SaveCfg (); Restart=1; Z80_Running=0; }
  else if (!strcmp (what,"exit")) Z80_Running=0;
  else if (!strcmp (what,"editcfg"))
@@ -762,7 +820,7 @@ static void BuildMenus (void)
  AddItem (s,"Log to the log window",K_NOFILE,"lpt",NULL,0,AT_RESTART);
  Sep (m);
  AddItem (m,"CVOS link to &another PC...",K_ACTION,"link",NULL,0,AT_ONCE);
- Info (m,"Modem: not emulated (its ports read as empty)");
+ Info (m,"Modem: see the Tools menu (Telnet, AT commands)");
  Info (m,"MIDIMite: detected only, enough to start SEQuel");
 
  /* Video */
@@ -866,6 +924,24 @@ static void BuildMenus (void)
  AddItem (s,"Disk and tape",K_BITS,"verbose","8",1,AT_RESTART);
  AddItem (s,"PCB operations",K_BITS,"verbose","16",1,AT_RESTART);
  AddItem (s,"Ports, memory writes, SDL events",K_BITS,"verbose","32",1,AT_RESTART);
+
+
+ /* Tools */
+ m=Sub (Bar,"&Tools");
+ AddItem (m,"&Modem on/off (Telnet, AT commands)",K_ACTION,"modem",NULL,0,AT_ONCE);
+ AddItem (m,"&PDF printer: start/stop...",K_ACTION,"pdf",NULL,0,AT_ONCE);
+ AddItem (m,"&Record sound to WAV: start/stop...",K_ACTION,"wav",NULL,0,AT_ONCE);
+ Sep (m);
+ s=Sub (m,"&Type a text file");
+ AddItem (s,"Slow (10 characters/second)...",K_ACTION,"type_slow",NULL,0,AT_ONCE);
+ AddItem (s,"Normal (30 characters/second)...",K_ACTION,"type_normal",NULL,0,AT_ONCE);
+ AddItem (s,"Fast (60 characters/second)...",K_ACTION,"type_fast",NULL,0,AT_ONCE);
+ Sep (m);
+ AddItem (m,"Dump &CPU memory (64K)...",K_ACTION,"dumpmem",NULL,0,AT_ONCE);
+ AddItem (m,"Dump &video memory (16K)...",K_ACTION,"dumpvram",NULL,0,AT_ONCE);
+ Sep (m);
+ AddItem (m,"New blank &disk image...",K_ACTION,"newdisk",NULL,0,AT_ONCE);
+ AddItem (m,"New blank &tape image...",K_ACTION,"newtape",NULL,0,AT_ONCE);
 
  /* Help */
  m=Sub (Bar,"&Help");
