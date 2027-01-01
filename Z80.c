@@ -47,6 +47,10 @@ static Z80_Regs R;
 int Z80_Running=1;
 int Z80_IPeriod=50000;
 int Z80_ICount=50000;
+int Z80_M1Wait=0;            /* extra T-states per M1 (opcode fetch) cycle */
+unsigned Z80_CycleBase=0;     /* T-states at the start of the current slice */
+unsigned Z80_EventAt=0;       /* T-state of the next device event        */
+int Z80_EventOn=0;            /* 1 if Z80_EventAt is armed               */
 #ifdef DEBUG
 int Z80_Trace=0;
 int Z80_Trap=-1;
@@ -471,7 +475,12 @@ static void halt(void)
 {
  --R.PC.W.l;
  R.HALT=1;
- if (Z80_ICount>0) Z80_ICount=0;
+ if (Z80_ICount>0)
+ {
+  /* Stop burning the slice at the armed event, so it fires on time */
+  int left=Z80_EventOn? (int)(Z80_EventAt-Z80_CyclesNow()):0;
+  Z80_ICount=(left>0 && left<Z80_ICount)? Z80_ICount-left:0;
+ }
 }
 
 static void im_0(void) { R.IM=0; }
@@ -1790,9 +1799,14 @@ static void xor_iyh(void) { M_XOR(R.IY.B.h); }
 static void xor_iyl(void) { M_XOR(R.IY.B.l); }
 static void xor_byte(void) { byte i=M_RDMEM_OPCODE(); M_XOR(i); }
 
+/* DD/FD in front of an opcode that does not use HL: the prefix costs its
+   own M1 cycle (4 T-states in cycles_xx, plus the wait charged in dd()/fd()),
+   then the opcode is run again unprefixed by the main loop, which counts
+   its M1 cycle a second time: take that one back. */
 static void no_op(void)
 {
  --R.PC.W.l;
+ --R.R; Z80_ICount+=Z80_M1Wait;
 }
 
 static void patch(void) { Z80_Patch(&R); }
@@ -1869,14 +1883,14 @@ static unsigned cycles_cb[256]=
 };
 static unsigned cycles_xx_cb[]=
 {
-  0,0,0,0,0,0,23,0,
-  0,0,0,0,0,0,23,0,
-  0,0,0,0,0,0,23,0,
-  0,0,0,0,0,0,23,0,
-  0,0,0,0,0,0,23,0,
-  0,0,0,0,0,0,23,0,
-  0,0,0,0,0,0,23,0,
-  0,0,0,0,0,0,23,0,
+  23,23,23,23,23,23,23,23,
+  23,23,23,23,23,23,23,23,
+  23,23,23,23,23,23,23,23,
+  23,23,23,23,23,23,23,23,
+  23,23,23,23,23,23,23,23,
+  23,23,23,23,23,23,23,23,
+  23,23,23,23,23,23,23,23,
+  23,23,23,23,23,23,23,23,
   20,20,20,20,20,20,20,20,
   20,20,20,20,20,20,20,20,
   20,20,20,20,20,20,20,20,
@@ -1885,92 +1899,92 @@ static unsigned cycles_xx_cb[]=
   20,20,20,20,20,20,20,20,
   20,20,20,20,20,20,20,20,
   20,20,20,20,20,20,20,20,
-  0,0,0,0,0,0,23,0,
-  0,0,0,0,0,0,23,0,
-  0,0,0,0,0,0,23,0,
-  0,0,0,0,0,0,23,0,
-  0,0,0,0,0,0,23,0,
-  0,0,0,0,0,0,23,0,
-  0,0,0,0,0,0,23,0,
-  0,0,0,0,0,0,23,0,
-  0,0,0,0,0,0,23,0,
-  0,0,0,0,0,0,23,0,
-  0,0,0,0,0,0,23,0,
-  0,0,0,0,0,0,23,0,
-  0,0,0,0,0,0,23,0,
-  0,0,0,0,0,0,23,0,
-  0,0,0,0,0,0,23,0,
-  0,0,0,0,0,0,23,0
+  23,23,23,23,23,23,23,23,
+  23,23,23,23,23,23,23,23,
+  23,23,23,23,23,23,23,23,
+  23,23,23,23,23,23,23,23,
+  23,23,23,23,23,23,23,23,
+  23,23,23,23,23,23,23,23,
+  23,23,23,23,23,23,23,23,
+  23,23,23,23,23,23,23,23,
+  23,23,23,23,23,23,23,23,
+  23,23,23,23,23,23,23,23,
+  23,23,23,23,23,23,23,23,
+  23,23,23,23,23,23,23,23,
+  23,23,23,23,23,23,23,23,
+  23,23,23,23,23,23,23,23,
+  23,23,23,23,23,23,23,23,
+  23,23,23,23,23,23,23,23
 };
 static unsigned cycles_xx[256]=
 {
-  0,0,0,0,0,0,0,0,
-  0,15,0,0,0,0,0,0,
-  0,0,0,0,0,0,0,0,
-  0,15,0,0,0,0,0,0,
-  0,14,20,10,9,9,9,0,
-  0,15,20,10,9,9,9,0,
-  0,0,0,0,23,23,19,0,
-  0,15,0,0,0,0,0,0,
-  0,0,0,0,9,9,19,0,
-  0,0,0,0,9,9,19,0,
-  0,0,0,0,9,9,19,0,
-  0,0,0,0,9,9,19,0,
-  9,9,9,9,9,9,9,9,
-  9,9,9,9,9,9,9,9,
-  19,19,19,19,19,19,19,19,
-  0,0,0,0,9,9,19,0,
-  0,0,0,0,9,9,19,0,
-  0,0,0,0,9,9,19,0,
-  0,0,0,0,9,9,19,0,
-  0,0,0,0,9,9,19,0,
-  0,0,0,0,9,9,19,0,
-  0,0,0,0,9,9,19,0,
-  0,0,0,0,9,9,19,0,
-  0,0,0,0,9,9,19,0,
-  0,0,0,0,0,0,0,0,
-  0,0,0,0,0,0,0,0,
-  0,0,0,0,0,0,0,0,
-  0,0,0,0,0,0,0,0,
-  0,14,0,23,0,15,0,0,
-  0,8,0,0,0,0,0,0,
-  0,0,0,0,0,0,0,0,
-  0,10,0,0,0,0,0,0
+  4,4,4,4,4,4,4,4,
+  4,15,4,4,4,4,4,4,
+  4,4,4,4,4,4,4,4,
+  4,15,4,4,4,4,4,4,
+  4,14,20,10,8,8,11,4,
+  4,15,20,10,8,8,11,4,
+  4,4,4,4,23,23,19,4,
+  4,15,4,4,4,4,4,4,
+  4,4,4,4,8,8,19,4,
+  4,4,4,4,8,8,19,4,
+  4,4,4,4,8,8,19,4,
+  4,4,4,4,8,8,19,4,
+  8,8,8,8,8,8,19,8,
+  8,8,8,8,8,8,19,8,
+  19,19,19,19,19,19,4,19,
+  4,4,4,4,8,8,19,4,
+  4,4,4,4,8,8,19,4,
+  4,4,4,4,8,8,19,4,
+  4,4,4,4,8,8,19,4,
+  4,4,4,4,8,8,19,4,
+  4,4,4,4,8,8,19,4,
+  4,4,4,4,8,8,19,4,
+  4,4,4,4,8,8,19,4,
+  4,4,4,4,8,8,19,4,
+  4,4,4,4,4,4,4,4,
+  4,4,4,0,4,4,4,4,
+  4,4,4,4,4,4,4,4,
+  4,4,4,4,4,4,4,4,
+  4,14,4,23,4,15,4,4,
+  4,8,4,4,4,4,4,4,
+  4,4,4,4,4,4,4,4,
+  4,10,4,4,4,4,4,4
 };
 static unsigned cycles_ed[256]=
 {
-  0,0,0,0,0,0,0,0,
-  0,0,0,0,0,0,0,0,
-  0,0,0,0,0,0,0,0,
-  0,0,0,0,0,0,0,0,
-  0,0,0,0,0,0,0,0,
-  0,0,0,0,0,0,0,0,
-  0,0,0,0,0,0,0,0,
-  0,0,0,0,0,0,0,0,
+  8,8,8,8,8,8,8,8,
+  8,8,8,8,8,8,8,8,
+  8,8,8,8,8,8,8,8,
+  8,8,8,8,8,8,8,8,
+  8,8,8,8,8,8,8,8,
+  8,8,8,8,8,8,8,8,
+  8,8,8,8,8,8,8,8,
+  8,8,8,8,8,8,8,8,
   12,12,15,20,8,8,8,9,
   12,12,15,20,8,8,8,9,
   12,12,15,20,8,8,8,9,
   12,12,15,20,8,8,8,9,
   12,12,15,20,8,8,8,18,
   12,12,15,20,8,8,8,18,
-  12,12,15,20,8,8,8,0,
-  12,12,15,20,8,8,8,0,
-  0,0,0,0,0,0,0,0,
-  0,0,0,0,0,0,0,0,
-  0,0,0,0,0,0,0,0,
-  0,0,0,0,0,0,0,0,
-  16,16,16,16,0,0,0,0,
-  16,16,16,16,0,0,0,0,
-  0,0,0,0,0,0,0,0,
-  0,0,0,0,0,0,0,0,
-  0,0,0,0,0,0,0,0,
-  0,0,0,0,0,0,0,0,
-  0,0,0,0,0,0,0,0,
-  0,0,0,0,0,0,0,0,
-  0,0,0,0,0,0,0,0,
-  0,0,0,0,0,0,0,0,
-  0,0,0,0,0,0,0,0,
-  0,0,0,0,0,0,0,0
+  12,12,15,20,8,8,8,8,
+  12,12,15,20,8,8,8,8,
+  8,8,8,8,8,8,8,8,
+  8,8,8,8,8,8,8,8,
+  8,8,8,8,8,8,8,8,
+  8,8,8,8,8,8,8,8,
+  16,16,16,16,8,8,8,8,
+  16,16,16,16,8,8,8,8,
+  16,16,16,16,8,8,8,8,
+  16,16,16,16,8,8,8,8,
+  8,8,8,8,8,8,8,8,
+  8,8,8,8,8,8,8,8,
+  8,8,8,8,8,8,8,8,
+  8,8,8,8,8,8,8,8,
+  8,8,8,8,8,8,8,8,
+  8,8,8,8,8,8,8,8,
+  8,8,8,8,8,8,8,8,
+  8,8,8,8,8,8,0,8
 };
 
 static void no_op_xx(void) { ++R.PC.W.l; }
@@ -2211,7 +2225,7 @@ static opcode_fn opcode_fd[256]=
 static void cb(void)
 {
  unsigned opcode;
- ++R.R;
+ ++R.R; Z80_ICount-=Z80_M1Wait;
  opcode=M_RDOP(R.PC.D);
  R.PC.W.l++;
  Z80_ICount-=cycles_cb[opcode];
@@ -2220,7 +2234,7 @@ static void cb(void)
 static void dd(void)
 {
  unsigned opcode;
- ++R.R;
+ ++R.R; Z80_ICount-=Z80_M1Wait;
  opcode=M_RDOP(R.PC.D);
  R.PC.W.l++;
  Z80_ICount-=cycles_xx[opcode];
@@ -2229,7 +2243,7 @@ static void dd(void)
 static void ed(void)
 {
  unsigned opcode;
- ++R.R;
+ ++R.R; Z80_ICount-=Z80_M1Wait;
  opcode=M_RDOP(R.PC.D);
  R.PC.W.l++;
  Z80_ICount-=cycles_ed[opcode];
@@ -2238,7 +2252,7 @@ static void ed(void)
 static void fd (void)
 {
  unsigned opcode;
- ++R.R;
+ ++R.R; Z80_ICount-=Z80_M1Wait;
  opcode=M_RDOP(R.PC.D);
  R.PC.W.l++;
  Z80_ICount-=cycles_xx[opcode];
@@ -2293,7 +2307,7 @@ static void ei(void)
   if (Z80_Trace) Z80_Debug(&R);
 #endif
   R.IFF1=R.IFF2=1;
-  ++R.R;
+  ++R.R; Z80_ICount-=Z80_M1Wait;
   opcode=M_RDOP(R.PC.D);
   R.PC.W.l++;
   Z80_ICount-=cycles_main[opcode];
@@ -2369,8 +2383,13 @@ static void Interrupt (int j)
    ++R.PC.W.l;
    R.HALT=0;
   }
+  /* Accepting an interrupt takes time: NMI 11 T-states, IM 1 13, IM 2 19
+     (it used to be 0, 11 and 0). The acknowledge is an M1 cycle, so the
+     ColecoVision's M1 wait state is added as for an opcode fetch. */
+  ++R.R; Z80_ICount-=Z80_M1Wait;
   if (j==Z80_NMI_INT)
   {
+   Z80_ICount-=11;
    M_PUSH (PC);
    R.PC.D=0x0066;
   }
@@ -2379,6 +2398,7 @@ static void Interrupt (int j)
    /* Interrupt mode 2. Call [R.I:databyte] */
    if (R.IM==2)
    {
+    Z80_ICount-=19;
     M_PUSH (PC);
     R.PC.D=M_RDMEM_WORD((j&255)|(R.I<<8));
    }
@@ -2386,6 +2406,7 @@ static void Interrupt (int j)
     /* Interrupt mode 1. RST 38h */
     if (R.IM==1)
     {
+     Z80_ICount-=2;                     /* 13 in all: 2 more than RST    */
      Z80_ICount-=cycles_main[0xFF];
      (*(opcode_main[0xFF]))();
     }
@@ -2458,7 +2479,7 @@ int Z80_Execute (void)
   if (Z80_Trace) Z80_Debug(&R);
   if (!Z80_Running) break;
 #endif
-  ++R.R;
+  ++R.R; Z80_ICount-=Z80_M1Wait;
   opcode=M_RDOP(R.PC.D);
 //  operand = Z80_RDMEM(R.PC.D+1)|(Z80_RDMEM(R.PC.D+2)<<8);
 //  if ((opcode_main[opcode] == call) && (operand == 0xfca8)) {
@@ -2473,9 +2494,15 @@ int Z80_Execute (void)
   R.PC.W.l++;
   Z80_ICount-=cycles_main[opcode];
   (*(opcode_main[opcode]))();
+  if (Z80_EventOn && (int)(Z80_CyclesNow()-Z80_EventAt)>=0)
+  {
+   Z80_EventOn=0;
+   Interrupt (Z80_Event());
+  }
  }
  while (Z80_ICount>0);
  Z80_ICount+=Z80_IPeriod;
+ Z80_CycleBase+=Z80_IPeriod;
  Interrupt (Z80_Interrupt());
  return Z80_Running;
 }

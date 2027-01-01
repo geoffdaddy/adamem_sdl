@@ -25,6 +25,7 @@ extern SMS_NTSC_IN_T *DisplayBuf;
 extern char szJoystickFileName[]; /* File holding joystick information      */
 extern char szBitmapFile[];       /* Next screen shot file                  */
 extern char szSnapshotFile[];     /* Next snapshot file                     */
+void NextFreeSnapshotFile (void);  /* skip snapshot files already there      */
 extern char *szKeys;              /* Key scancodes                          */
 extern int  mouse_sens;           /* Mouse/Joystick sensitivity             */
 extern int  keypadmode;           /* 1 if keypad should be reversed         */

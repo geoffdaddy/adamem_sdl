@@ -34,6 +34,10 @@ extern int  Verbose;                  /* Debug msgs ON/OFF                  */
 extern int  EmuMode;                  /* 0=ColecoVision, 1=ADAM             */
 extern int  sgmmode;                  /* Super Game Module Mode             */
 extern int  ntscFilter;               /* Blarggs SMS NTSC filter            */
+extern int  persistence;              /* CRT persistence: share of the      */
+                                      /* previous picture, 0 (off) to 95 %  */
+extern int  persistmode;              /* 0=average with the previous frame, */
+                                      /* 1=decay (with the previous output) */
 extern int  IFreq;                    /* VDP interrupt frequency            */
 extern int  UPeriod;                  /* Number of interrupts/screen update */
 extern int  PrnType;                  /* Type of printer attached           */
@@ -102,6 +106,9 @@ void OptionsDialogue (void);
 /*** If mode==0, EOS is booted. If mode==1, the cartridge is booted       ***/
 /****************************************************************************/
 void ResetColeco (int mode);
+int  Coleco_InstallCart (const byte *image,int size); /* new cart image    */
+void Coleco_RemoveCart (void);                /* empty cartridge slot       */
+void Coleco_PatchCart (int addr,int value);   /* one cheat byte             */
 
 /****************************************************************************/
 /*** This function allocates all resources necessary for the              ***/

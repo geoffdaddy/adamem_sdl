@@ -1,0 +1,44 @@
+ADAMEm SDL with the CVOS network link - source
+
+BUILDING
+Windows: install the Visual Studio C++ Build Tools and the SDL2 VC development
+package (set SDL2_DIR if it is not in C:\SDL2-2.0.12), then run build_msvc.bat.
+The programs are written to build\ as adamem.exe and adamemw.exe.
+Elsewhere: Makefile.SDL (the link changes have not been built there).
+
+CHANGED IN THIS VERSION
+  LinkPort.c, LinkPort.h  new: serial link hardware over TCP (-link)
+  Coleco.c, ADAMEm.c, Help.h       hooks and the -link option
+  WinGUI.c                Hardware > CVOS link to another PC...
+  Common.h                fixed a crash: the TDOS screen check read outside
+                          memory in ColecoVision mode
+  Makefile.SDL, build_msvc.bat     build LinkPort.c
+  LINKPORT.md             how to use the link
+  SP0256.c/.h, SP0256Tab.h, Speech.c/.h, SPEECH.md   new: Lundy and EVE speech modules (-speech, -speechrom)
+  Coleco.c                backdrop colour repainted once per frame (raster bars: 10 -> 60 fps)
+  Z80.c                   instruction costs corrected: LD H/L,(IX+d), DD/FD
+                          before a plain opcode, undefined ED and DDCB
+                          opcodes, and the time taken to accept an interrupt
+  F18A.c, F18A.h, Common.h   scanline and frame length by video timing
+                          profile (-vtiming stock|f18a|legacy|auto,
+                          -linecycles); a write to VDP register 7 shows from
+                          the pixel the beam had reached (-hoffset moves it);
+                          the border lines above and below the picture each
+                          keep their own backdrop colour
+  ADAMEm.c, Help.h, WinGUI.c   the options above; Video > Video timing
+  F18A.c, F18A.h, ADAMEm.c, Help.h, WinGUI.c   video timing profile f18a18 (F18A firmware V1.8 or
+                          older: 229.09 T-states a line); f18a19 is an alias of f18a
+  F18A.c, ADAMEm.c, WinGUI.c   video timing profile pico9918 (PICO9918 in VGA mode: 227.50 T-states
+                          a line, 262.5 lines; lengths only)
+  AdamemSDL.c, Common.h, Coleco.c, Coleco.h, ADAMEm.c, WinGUI.c   CRT persistence: -persistence <0..95>,
+                          -persistmode avg|decay, menu Video > CRT persistence (the window shows a mix of
+                          the frame and the previous one; screen shots stay raw)
+  F18A.c, ADAMEm.c, WinGUI.c   Graphics II: the low five bits of VDP register 3 also mask the pattern
+                          table, as on the chip (-g2mask 0 turns it off; menu Video > Graphics II pattern mask)
+
+extras\ holds the Z80 source (TASM dialect) of the fixed CVOS ROM and of the
+four player game frame.
+
+OS7.rom, EOS.rom, WP.rom and BuiltinROMs.c contain Coleco's BIOS code.
+ADAMEm is by Marcel de Kogel, SDL port by Geoff Oltmans. Not for commercial
+distribution.

@@ -584,8 +584,12 @@ static void RefreshScreenConflict (void)
 static int CheckTDOS (void)             /* Return offset of screenbuffer    */
 {
  int addr;
+ if (!EmuMode) return 0;                /* TDOS is ADAM only: a             */
+                                        /* ColecoVision has just 1K of RAM  */
  addr=RAM[0x01]+RAM[0x02]*256+0x6D-3;   /* Read block buffer routine        */
+ if (addr>0xFFFE) return 0;
  addr=RAM[addr]+RAM[addr+1]*256;        /* Get the address                  */
+ if (addr>0xFFEF) return 0;             /* the checks below read to addr+16 */
  if (RAM[addr+0]==0xF5 &&               /* Check routine code               */
      RAM[addr+1]==0xC5 &&
      RAM[addr+2]==0xD5 &&
@@ -608,6 +612,7 @@ static int CheckTDOS (void)             /* Return offset of screenbuffer    */
 void RefreshScreen (int ScreenChanged)
 {
  int i;
+ if (F18A_FULL) { PutImageF18A (); return; }
  if (ScreenON)
  {
 #ifdef TEXT80
@@ -640,7 +645,31 @@ void RefreshScreen (int ScreenChanged)
   else
 #endif
   {
-   if (!ScreenChanged) return;
+   if (!ScreenChanged)
+   {
+#ifdef PERSIST_SETTLING
+    /* nothing new to draw, but the picture shown is still a mix with an
+       older one: show again until it has settled */
+    if (PERSIST_SETTLING) PutImage ();
+#endif
+    return;
+   }
+   if (F18A_On)                         /* line-by-line TMS9918A frame      */
+   {
+    const byte *S=F18A_IndexScreen ();
+    int P=WIDTH*(HEIGHT-192)/2+(WIDTH-256)/2,X,Y;
+    for (Y=0;Y<192;++Y,P+=WIDTH)
+     for (X=0;X<256;++X) PutPixel (P+X,PalBuf[S[Y*256+X]&15]);
+    /* The lines above and below the picture, each in the backdrop colour
+       it had when the beam drew it */
+    for (Y=0;Y<(HEIGHT-192)/2;++Y)
+    {
+     int T=WIDTH*((HEIGHT-192)/2-1-Y),B=WIDTH*((HEIGHT-192)/2+192+Y);
+     int CT=PalBuf[F18A_BorderIndex (-1-Y)&15],CB=PalBuf[F18A_BorderIndex (Y)&15];
+     for (X=0;X<WIDTH;++X) { PutPixel (T+X,CT); PutPixel (B+X,CB); }
+    }
+   }
+   else
    switch((VDP.Reg[0]&0x02)|(VDP.Reg[1]&0x18))
    {
     case 0x12:
@@ -686,6 +715,7 @@ void RefreshScreen (int ScreenChanged)
 /****************************************************************************/
 void ColourScreen (void)
 {
+ if (F18A_FULL) return;
 #if defined(MSDOS) || defined (LINUX_SVGA)
  VGA_SetBkColour (VDP.BGColour);
 #else
