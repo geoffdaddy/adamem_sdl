@@ -19,8 +19,8 @@ if not exist "%SDL2_DIR%\include\SDL.h" goto nosdl
 if not exist build mkdir build
 cl /nologo /O2 /MD /W3 /wd4996 /I IDE /I "%SDL2_DIR%\include" ^
  /D WIN32 /D _CRT_SECURE_NO_WARNINGS /D LSB_FIRST /D SDL /D SOUND /D SOUND_PSG ^
- /D IDEHD /D DEBUG /D TEXT80 /D WINDOWS_HOST ^
- ADAMEm.c AdamemSDL.c AdamNet.c FujiCart.c LinkPort.c F18A.c BuiltinROMs.c WinGUI.c AdamSDLSound_2.c Bitmap.c Coleco.c ^
+ /D IDEHD /D DEBUG /D TEXT80 /D WINDOWS_HOST /D NO_COMMON_MODEM_DRIVERS ^
+ ADAMEm.c AdamemSDL.c AdamNet.c FujiCart.c LinkPort.c Modem.c Extras.c F18A.c BuiltinROMs.c WinGUI.c AdamSDLSound_2.c Bitmap.c Coleco.c ^
  IDE\HarddiskIDE.c sms_ntsc.c Sound.c Z80.c Z80Debug.c SP0256.c Speech.c ^
  /Fo:build\ /Fe:build\adamem.exe ^
  /link /SUBSYSTEM:CONSOLE /LIBPATH:"%SDL2_DIR%\lib\x64" SDL2.lib SDL2main.lib ws2_32.lib shell32.lib
@@ -29,8 +29,8 @@ rem Windows version with menus, no console window: adamemw.exe
 if not exist build\gui mkdir build\gui
 cl /nologo /O2 /MD /W3 /wd4996 /I IDE /I "%SDL2_DIR%\include" ^
  /D WIN32 /D WIN_GUI /D _CRT_SECURE_NO_WARNINGS /D LSB_FIRST /D SDL /D SOUND /D SOUND_PSG ^
- /D IDEHD /D DEBUG /D TEXT80 /D WINDOWS_HOST ^
- ADAMEm.c AdamemSDL.c AdamNet.c FujiCart.c LinkPort.c F18A.c BuiltinROMs.c WinGUI.c AdamSDLSound_2.c Bitmap.c Coleco.c ^
+ /D IDEHD /D DEBUG /D TEXT80 /D WINDOWS_HOST /D NO_COMMON_MODEM_DRIVERS ^
+ ADAMEm.c AdamemSDL.c AdamNet.c FujiCart.c LinkPort.c Modem.c Extras.c F18A.c BuiltinROMs.c WinGUI.c AdamSDLSound_2.c Bitmap.c Coleco.c ^
  IDE\HarddiskIDE.c sms_ntsc.c Sound.c Z80.c Z80Debug.c SP0256.c Speech.c ^
  /Fo:build\gui\ /Fe:build\adamemw.exe ^
  /link /SUBSYSTEM:WINDOWS /LIBPATH:"%SDL2_DIR%\lib\x64" SDL2.lib SDL2main.lib ws2_32.lib shell32.lib user32.lib comdlg32.lib

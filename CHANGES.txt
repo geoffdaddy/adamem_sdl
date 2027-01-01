@@ -7,6 +7,16 @@ The programs are written to build\ as adamem.exe and adamemw.exe.
 Elsewhere: Makefile.SDL (the link changes have not been built there).
 
 CHANGED IN THIS VERSION
+  AdamemSDL.c, WinGUI.c   adamemw.exe: full screen (Alt+Enter, or Video > Full screen) works again; the menu
+                          bar stays on screen and shrinks the picture when SDL makes the window full screen,
+                          so the bar is taken off while full screen and put back afterwards
+  AdamemSDL.c             full screen now uses the desktop resolution (SDL_WINDOW_FULLSCREEN_DESKTOP) with the
+                          window's picture shape kept by SDL_RenderSetLogicalSize, instead of switching the
+                          display to 640x480 and stretching the picture
+  AdamSDLSound_2.c        SN76489 output is now unipolar (0..+volume) like the chip: a running tone keeps
+                          the average level set by its volume register, so PCM played through the volume
+                          registers with a tone running (Squish'em Sam) is no longer lost; AC-coupling
+                          high-pass at the output
   LinkPort.c, LinkPort.h  new: serial link hardware over TCP (-link)
   Coleco.c, ADAMEm.c, Help.h       hooks and the -link option
   WinGUI.c                Hardware > CVOS link to another PC...

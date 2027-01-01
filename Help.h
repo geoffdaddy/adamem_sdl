@@ -50,6 +50,8 @@ char *HelpText[] =
   "                               [0 - the profile's]",
   "  -hoffset [-ho] <pixels>    - Move the point where a write to VDP",
   "                               register 7 shows on its scanline [0]",
+  "  -modem [-mo] <0|1>         - Telnet modem on ports 5EH/5FH: AT, ATDT host[:port] [0]",
+  "  -pdf [-pd] <file>          - Also write printer output to a PDF file",
   "  -g2mask [-g2m] <0|1>       - Graphics II pattern table mask [1]",
   "                               1 - as on the real TMS9918A/9928A and",
   "                                   the F18A: the low five bits of VDP",

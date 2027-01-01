@@ -40,6 +40,7 @@ extern int  PausePressed;
 extern int  AutoText80;           /* 1 if auto-switch to Text80 mode on     */
 
 void setFullScreen(int on);
+int  getFullScreen(void);
 int WindowManagerSetPause(int pauseVal);
 
 #define NR_JOYBUTTONS    30

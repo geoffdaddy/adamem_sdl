@@ -1343,6 +1343,12 @@ int InitMachine(void)
     if (win)                            /* a restart: keep the window      */
     {
         if (Verbose) printf ("OK\n  Reusing the window... ");
+        if (fullscreen)                 /* a new machine starts in a window */
+        {
+            SDL_SetWindowFullscreen(win,0);
+            WinGUI_FullscreenEnd(win);
+            fullscreen = 0;
+        }
         WinGUI_Resize(win, windowWidth, windowHeight);
         sdlRenderer = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED);
     }
@@ -1848,13 +1854,32 @@ static int ReadTimer (void)
     return SDL_GetTicks() * 1000;
 }
 
+int getFullScreen(void)
+{
+    return fullscreen;
+}
+
 void setFullScreen(int on)
 {
+    /* Full screen at the desktop's own resolution (SDL_WINDOW_FULLSCREEN_DESKTOP) instead
+       of switching the display to the nearest video mode (SDL_WINDOW_FULLSCREEN, 640x480
+       here). The render logical size keeps the window's picture shape: SDL scales it to the
+       screen with black bars, where SDL_RenderCopy(NULL,NULL) alone would stretch it. */
     if (on && !fullscreen) {
-        SDL_SetWindowFullscreen(win,SDL_WINDOW_FULLSCREEN);
+        int w,h;
+        SDL_GetWindowSize(win,&w,&h);   /* the picture size, before the menu bar goes */
+#ifdef WIN_GUI
+        WinGUI_FullscreenBegin(win);    /* the menu bar would stay on screen */
+#endif
+        SDL_SetWindowFullscreen(win,SDL_WINDOW_FULLSCREEN_DESKTOP);
+        if (w>0 && h>0) SDL_RenderSetLogicalSize(sdlRenderer,w,h);
         fullscreen = 1;
     } else {
+        SDL_RenderSetLogicalSize(sdlRenderer,0,0);
         SDL_SetWindowFullscreen(win,0);
+#ifdef WIN_GUI
+        if (fullscreen) WinGUI_FullscreenEnd(win);
+#endif
         fullscreen = 0;
     }
     
