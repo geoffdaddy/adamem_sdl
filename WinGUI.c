@@ -29,6 +29,8 @@
 extern char *Options[];                 /* ADAMEm.c: option names          */
 extern char *AbvOptions[];              /* and their short forms           */
 extern int swapbuttons,keypadmode;      /* AdamemSDL.c                     */
+void setFullScreen (int on);            /* AdamemSDL.c                     */
+int  getFullScreen (void);
 void RequestSnapshot (void);            /* AdamemSDL.c                     */
 
 #define MAXV 512
@@ -600,6 +602,8 @@ static void Action (const char *what)
   MessageBoxA (Wnd,KeysText,"ADAMEm keys",MB_ICONINFORMATION);
  else if (!strcmp (what,"doc"))
   ShellExecuteA (Wnd,"open",DocPath,NULL,NULL,SW_SHOWNORMAL);
+ else if (!strcmp (what,"fullscreen"))
+  setFullScreen (!getFullScreen ());
  else if (!strcmp (what,"about"))
   MessageBoxA (Wnd,"ADAMEm SDL - Coleco ADAM and ColecoVision emulator\n\n"
                "Original ADAMEm by Marcel de Kogel; SDL port by Geoff Oltmans.\n"
@@ -830,6 +834,7 @@ static void BuildMenus (void)
 
  /* Video */
  m=Sub (Bar,"&Video");
+ AddItem (m,"&Full screen\tAlt+Enter",K_ACTION,"fullscreen",NULL,0,AT_ONCE);
  s=Sub (m,"Video &chip");
  { static const char *l[]={"TMS9918A, line by line","F18A","TMS9918A, classic whole-frame"},
                      *v[]={"tms9918","f18a","classic"};
@@ -969,6 +974,25 @@ void WinGUI_Resize (SDL_Window *win,int w,int h)
  SetWindowPos (Wnd,NULL,0,0,r.right-r.left,r.bottom-r.top,
                SWP_NOMOVE|SWP_NOZORDER);
  SDL_SetWindowSize (win,w,h);
+}
+
+/* Full screen: a window keeps its menu bar when SDL makes it full screen, which
+   shrinks the picture and leaves the bar on screen, so take the bar off while
+   the window is full screen and put it back afterwards. */
+static int FsW,FsH;
+
+void WinGUI_FullscreenBegin (SDL_Window *win)
+{
+ if (!Wnd) return;
+ SDL_GetWindowSize (win,&FsW,&FsH);    /* the picture, without the bar    */
+ SetMenu (Wnd,NULL);
+}
+
+void WinGUI_FullscreenEnd (SDL_Window *win)
+{
+ if (!Wnd) return;
+ SetMenu (Wnd,Bar);
+ if (FsW>0 && FsH>0) WinGUI_Resize (win,FsW,FsH);
 }
 
 void WinGUI_Attach (SDL_Window *win)

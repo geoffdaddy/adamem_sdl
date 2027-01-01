@@ -1848,13 +1848,24 @@ static int ReadTimer (void)
     return SDL_GetTicks() * 1000;
 }
 
+int getFullScreen(void)
+{
+    return fullscreen;
+}
+
 void setFullScreen(int on)
 {
     if (on && !fullscreen) {
+#ifdef WIN_GUI
+        WinGUI_FullscreenBegin(win);    /* the menu bar would stay on screen */
+#endif
         SDL_SetWindowFullscreen(win,SDL_WINDOW_FULLSCREEN);
         fullscreen = 1;
     } else {
         SDL_SetWindowFullscreen(win,0);
+#ifdef WIN_GUI
+        if (fullscreen) WinGUI_FullscreenEnd(win);
+#endif
         fullscreen = 0;
     }
     
