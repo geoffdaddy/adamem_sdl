@@ -45,7 +45,7 @@
 #define FIX_SHIFT     16
 #define SN_CLOCK      3579545.0   /* SN76489AN input clock (Hz)           */
 #define AY_CLOCK      1789772.0   /* AY-3-8910 input clock on the SGM (Hz) */
-#define CHANNEL_PEAK  2550.0f     /* peak level of one channel at master 15 */
+#define CHANNEL_PEAK  5100.0f     /* full-scale level of one channel at master 15 (output is 0..1) */
 #define SPEECH_PEAK   24.0f       /* chip full scale: speech RMS ~ 1 channel */
 
 /* Timestamped register-write queue: single producer (emulator thread),
@@ -65,6 +65,9 @@ static SoundEvent   evq[EVQ_SIZE];
 static SDL_atomic_t evq_head;           /* written by the audio thread only    */
 static SDL_atomic_t evq_tail;           /* written by the emulator thread only */
 static SDL_atomic_t emu_time;           /* all writes up to this time are queued */
+
+/* Output high-pass filter state. */
+static float hp_x, hp_y;
 
 /* Audio thread clock, in Z80 T-states. */
 static Uint32 audio_time;
@@ -110,7 +113,11 @@ static struct {
 /* 2 dB per attenuation step, 15 = silent. */
 static float sn_vol[16];
 
-/* One output sample of a tone channel, averaged over the sample, -1..+1. */
+/* One output sample of a tone channel, averaged over the sample, 0..1. The
+   SN76489 output swings between 0 and +volume (it is not symmetrical), so the
+   average level of a running tone follows the volume register: games that play
+   PCM through the volume registers with a tone still running (Squish'em Sam)
+   depend on that. Mixed DC is removed by the high-pass filter at the output. */
 static float SN_ToneSample (SNTone *t)
 {
 	int64_t per = (int64_t)t->period << FIX_SHIFT;
@@ -134,7 +141,7 @@ static float SN_ToneSample (SNTone *t)
 	}
 	acc += t->out ? remaining : -remaining;
 	t->count -= remaining;
-	return (float)acc / (float)sn_step;
+	return 0.5f + 0.5f * (float)acc / (float)sn_step;
 }
 
 static void SN_NoiseShift (void)
@@ -174,7 +181,7 @@ static float SN_NoiseSample (void)
 	}
 	acc += (sn.lfsr & 1) ? remaining : -remaining;
 	sn.noise_count -= remaining;
-	return (float)acc / (float)sn_step;
+	return 0.5f + 0.5f * (float)acc / (float)sn_step;
 }
 
 /****************************************************************************/
@@ -412,10 +419,15 @@ void soundData(void *userdata, Uint8 *stream, int len)
 				mix += t * sn_vol[sn.noise_atten];
 		}
 #ifdef SOUND_PSG
-		mix += AY_Sample ();
+		mix += AY_Sample () * 0.5f;
 #endif
 		/* Lundy / EVE SP0256 voice, on the same emulated clock */
-		mix += Speech_AudioSample (audio_time) * SPEECH_PEAK;
+		mix += Speech_AudioSample (audio_time) * SPEECH_PEAK / 2.0f;
+		/* AC coupling (about 20 Hz): the chip output is unipolar */
+		{
+			float hp = mix - hp_x + 0.99715f * hp_y;
+			hp_x = mix; hp_y = hp; mix = hp;
+		}
 		s = (int)lrintf (mix * gain);
 		if (s >  32767) s =  32767;
 		if (s < -32768) s = -32768;

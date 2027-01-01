@@ -7,6 +7,10 @@ The programs are written to build\ as adamem.exe and adamemw.exe.
 Elsewhere: Makefile.SDL (the link changes have not been built there).
 
 CHANGED IN THIS VERSION
+  AdamSDLSound_2.c        SN76489 output is now unipolar (0..+volume) like the chip: a running tone keeps
+                          the average level set by its volume register, so PCM played through the volume
+                          registers with a tone running (Squish'em Sam) is no longer lost; AC-coupling
+                          high-pass at the output
   LinkPort.c, LinkPort.h  new: serial link hardware over TCP (-link)
   Coleco.c, ADAMEm.c, Help.h       hooks and the -link option
   WinGUI.c                Hardware > CVOS link to another PC...
